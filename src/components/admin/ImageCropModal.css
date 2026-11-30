@@ -1,0 +1,63 @@
+.crop-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20000;
+  background: rgba(0, 0, 0, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.crop-modal {
+  width: min(960px, 96vw);
+  max-height: 94vh;
+  background: #ffffff;
+  border-radius: 24px;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+
+.crop-modal__header {
+  padding: 18px 20px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  border-bottom: 1px solid var(--border);
+}
+
+.crop-modal__header h3 {
+  margin: 0;
+}
+
+.crop-modal__header p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.crop-modal__area {
+  position: relative;
+  height: min(520px, 58vh);
+  background: #111827;
+}
+
+.crop-modal__controls {
+  padding: 18px 20px;
+  display: grid;
+  gap: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.crop-modal__controls label {
+  display: grid;
+  gap: 8px;
+  font-weight: 800;
+}
+
+.crop-modal__actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}

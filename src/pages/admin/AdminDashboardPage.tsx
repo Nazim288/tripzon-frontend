@@ -1,0 +1,36 @@
+import { Link } from "react-router-dom";
+import { adminResources } from "./resourceConfigs";
+
+export function AdminDashboardPage() {
+  return (
+    <div className="admin-page">
+      <section className="hero">
+        <h1>Админка</h1>
+        <p>Управление каталогом Архыза: жильё, активности, кухня, места, события и справочники.</p>
+      </section>
+
+      <section className="card admin-card">
+        <div className="admin-toolbar">
+          <div>
+            <h2 style={{ margin: 0 }}>Разделы</h2>
+            <div className="help">Выбери таблицу, которую нужно заполнить или отредактировать.</div>
+          </div>
+        </div>
+
+        <div className="admin-resource-grid">
+          <Link className="admin-resource-card" to="/admin/instructor-applications"><h3>Заявки инструкторов</h3><p>Проверка кандидатов, документов и подтверждение роли инструктора.</p><span>Открыть →</span></Link>
+          <Link className="admin-resource-card" to="/admin/instructor-profile-changes"><h3>Изменения инструкторов</h3><p>Модерация новых фото, имени, стажа, специализации и других публичных данных.</p><span>Открыть →</span></Link>
+          <Link className="admin-resource-card" to="/admin/message-templates"><h3>Шаблоны сообщений</h3><p>Тексты автоматических сообщений менеджеров и Tripzon.</p><span>Открыть →</span></Link>
+          <Link className="admin-resource-card" to="/admin/instructor-reviews"><h3>Модерация отзывов</h3><p>Отзывы клиентов и инструкторов по завершённым занятиям.</p><span>Открыть →</span></Link>
+          {adminResources.map((resource) => (
+            <Link key={resource.key} className="admin-resource-card" to={resource.listPath}>
+              <h3>{resource.title}</h3>
+              <p>{resource.description}</p>
+              <span>Открыть →</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

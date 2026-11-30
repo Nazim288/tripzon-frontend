@@ -1,0 +1,65 @@
+.admin-image-upload {
+  display: grid;
+  gap: 14px;
+}
+
+.admin-image-upload__fields {
+  display: grid;
+  gap: 12px;
+}
+
+.admin-image-grid,
+.admin-image-pending-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+.admin-image-card,
+.admin-image-pending-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: #fff;
+}
+
+.admin-image-card__preview,
+.admin-image-pending-card__preview {
+  position: relative;
+  height: 180px;
+  overflow: hidden;
+  background: #f5f5f5;
+}
+
+.admin-image-card__preview img,
+.admin-image-pending-card__preview img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  transition: transform 0.2s ease;
+}
+
+.admin-image-card__preview img:hover,
+.admin-image-pending-card__preview img:hover {
+  transform: scale(1.03);
+}
+
+.admin-image-card__body,
+.admin-image-pending-card__body {
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+
+.admin-image-card__badge {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  background: #16a34a;
+  color: white;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
