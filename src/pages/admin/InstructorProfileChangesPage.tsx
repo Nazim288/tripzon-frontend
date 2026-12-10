@@ -1,9 +1,11 @@
+import { markAdminViewed } from "../../api/adminRequests";
 import { formatDirections } from "../../types/instructorDirections";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { instructorApi, type InstructorProfileChange } from "../../api/instructorMarketplaceApi";
 export function InstructorProfileChangesPage() { const [a, setA] = useState<InstructorProfileChange[]>([]), [error, setError] = useState(""); async function load() { try {
-    setA(await instructorApi.adminProfileChanges());
+    const items = await instructorApi.adminProfileChanges();
+    setA(items); void markAdminViewed("changes", items.map(item => item.id));
 }
 catch (e: any) {
     setError(e?.message || "Ошибка загрузки");

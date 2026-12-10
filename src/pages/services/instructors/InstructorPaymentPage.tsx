@@ -16,7 +16,7 @@ export function InstructorPaymentPage() {
     const [loaded, setLoaded] = useState(false);
     useEffect(() => {
         let active = true;
-        const refresh = () => instructorApi.myBookings().then(a => { if (active) { setB(a.find(x => x.id === Number(id))); setLoaded(true); } }).catch(e => { if (active) setErr(e.message); });
+        const refresh = () => instructorApi.myBooking(Number(id)).then(a => { if (active) { setB(a); setLoaded(true); } }).catch(e => { if (active) setErr(e.message); });
         setP(null);
         void refresh();
         const polling = window.setInterval(refresh, 4000);
@@ -30,7 +30,7 @@ export function InstructorPaymentPage() {
     async function success() {
         if (!p) return;
         setBusy(true); setErr("");
-        try { setP(await instructorApi.mockSuccess(p.paymentId)); setB((await instructorApi.myBookings()).find(x => x.id === Number(id))); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+        try { setP(await instructorApi.mockSuccess(p.paymentId)); setB(await instructorApi.myBooking(Number(id))); } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
     }
     if (!b) return <div className="card">{err || (loaded ? "Бронирование не найдено" : "Загрузка бронирования…")}</div>;
     const waiting = b.status === "PENDING_INSTRUCTOR";

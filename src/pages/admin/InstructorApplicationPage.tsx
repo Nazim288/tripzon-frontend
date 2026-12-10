@@ -1,3 +1,4 @@
+import { markAdminViewed } from "../../api/adminRequests";
 import { formatDirections } from "../../types/instructorDirections";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -6,7 +7,7 @@ function V({ v }: {
     v: unknown;
 }) { return <span>{v === null || v === undefined || v === "" ? "—" : String(v)}</span>; }
 export function InstructorApplicationPage() { const { id } = useParams(), nav = useNavigate(), [x, setX] = useState<InstructorApplicationAdmin | null>(null), [error, setError] = useState(""); useEffect(() => { if (id)
-    instructorApi.adminApplication(+id).then(setX).catch(e => setError(e.message)); }, [id]); async function approve() { if (!x)
+    instructorApi.adminApplication(+id).then(value => { setX(value); void markAdminViewed("applications", [value.instructorId]); }).catch(e => setError(e.message)); }, [id]); async function approve() { if (!x)
     return; await instructorApi.adminVerify(x.instructorId); nav("/admin/instructor-applications"); } async function reject() { if (!x)
     return; const r = window.prompt("Укажите причину отказа. Пользователь увидит её в разделе «Стать инструктором»: "); if (!r?.trim())
     return; await instructorApi.adminReject(x.instructorId, r.trim()); nav("/admin/instructor-applications"); } if (error)

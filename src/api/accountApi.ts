@@ -4,7 +4,6 @@ export type GenderType = "MALE" | "FEMALE" | string;
 
 export type AccountProfile = {
   id: number;
-  login: string;
   firstName?: string | null;
   lastName?: string | null;
   middleName?: string | null;
@@ -160,6 +159,14 @@ export const accountApi = {
       }),
       "Не удалось подтвердить новый email",
     );
+  },
+
+  async phoneVerificationAvailable(): Promise<boolean> {
+    const result = await readJson<{ available: boolean }>(
+      await apiFetch("/api/v1/account/phone/verification/availability"),
+      "Не удалось проверить доступность SMS",
+    );
+    return result.available;
   },
 
   async requestPhoneChange(phoneNumber: string, currentPassword: string): Promise<void> {

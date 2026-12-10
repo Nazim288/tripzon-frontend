@@ -1576,3 +1576,30 @@ body {
 .instructor-admin-gallery{display:grid;grid-template-columns:repeat(4,minmax(100px,1fr));gap:10px;margin:12px 0}.instructor-admin-gallery img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:12px}@media(max-width:700px){.instructor-admin-gallery{grid-template-columns:repeat(2,1fr)}}
 
 .chat-global-badge{min-width:20px;height:20px;padding:0 6px;border-radius:999px;display:inline-grid;place-items:center;background:#177b4b;color:#fff;font-size:11px;font-weight:700;margin-left:5px}
+
+.tz-pagination, .tz-filter-row, .tz-booking-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.tz-pagination { justify-content: center; }
+.tz-pagination span { font-size: .9rem; }
+.tz-booking-confirmed { border-left: 4px solid #26976a !important; }
+.tz-booking-awaiting_completion { border-left: 4px solid #d99025 !important; background: rgba(217,144,37,.10) !important; }
+.tz-booking-pending_instructor { border-left: 4px solid #4285c5 !important; }
+.tz-user-avatar { display: inline-grid !important; place-items: center; width: 30px; height: 30px; border-radius: 50%; overflow: hidden; background: rgba(100,130,120,.25); font-size: 11px; font-weight: 700; flex-shrink: 0; }
+.tz-user-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.tz-user-name { max-width: 105px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Uniform header action buttons */
+.topbar .nav-actions .account-link, .topbar .nav-actions .nav-weather { height: 36px; min-height: 36px; padding: 0 10px; font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; }
+.topbar .nav-actions .account-link svg { flex-shrink: 0; }
+.topbar .nav-actions .tz-user-avatar { width: 24px; height: 24px; }
+.topbar .nav-actions .chat-global-badge { display: inline-grid; flex-shrink: 0; margin-left: 0; }
+.topbar-inner { gap: 16px; }
+.topbar .nav { gap: 6px; }
+.topbar .nav-link { padding-inline: 10px; }
+@media (max-width: 1250px) {
+  .topbar-inner { flex-wrap: wrap; gap: 10px; padding-block: 12px; }
+  .topbar .nav-actions { flex-wrap: wrap; margin-left: auto; }
+}
+@media (max-width: 980px) {
+  .topbar .nav-actions .account-link:not(.account-link-profile) > span:not(.chat-global-badge) { display: none; }
+  .topbar .nav-actions .account-link .chat-global-badge { display: inline-grid; }
+}

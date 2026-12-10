@@ -2,13 +2,12 @@ import { apiFetch } from "./client";
 import type { AccountProfile } from "./accountApi";
 
 export type LoginRequest = {
-  username: string;
+  email: string;
   password: string;
 };
 
 export type RegisterRequest = {
   email: string;
-  login: string;
   password: string;
   confirmPassword: string;
   gender: string;
@@ -17,7 +16,8 @@ export type RegisterRequest = {
   lastName: string;
   middleName: string;
   location: string;
-  phoneNumber: string;
+  phoneNumber: string | null;
+  phoneCountry: string | null;
 };
 
 export type LoginResponse = {
@@ -29,7 +29,7 @@ export type LoginResponse = {
 
 async function readJsonOrText(response: Response) {
   const contentType = response.headers.get("content-type") ?? "";
-  if (contentType.includes("application/json")) return response.json();
+  if (contentType.includes("application/json") || contentType.includes("+json")) return response.json();
   return response.text();
 }
 
@@ -41,7 +41,12 @@ export const authApi = {
     });
 
     if (!response.ok) {
-      throw new Error("Неверный логин или пароль");
+      if (response.status === 403) {
+        const body = await readJsonOrText(response);
+        if (body && typeof body === "object" && body.code === "EMAIL_NOT_VERIFIED") throw new Error("Подтвердите email перед входом в аккаунт");
+        throw new Error("Доступ запрещён. Проверьте подключение или обратитесь в поддержку.");
+      }
+      throw new Error("Неверный email или пароль");
     }
 
     return readJsonOrText(response) as Promise<LoginResponse>;
@@ -90,7 +95,9 @@ export const authApi = {
     });
 
     if (!response.ok) {
-      throw new Error((await response.text()) || "Не удалось отправить код");
+      const error = new Error((await response.text()) || "Не удалось отправить код");
+      if (response.status === 429) throw Object.assign(error, { retryAfter: Number(response.headers.get("Retry-After")) || 60 });
+      throw error;
     }
 
     return response;

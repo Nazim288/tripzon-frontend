@@ -3,7 +3,7 @@ import React, { createContext, useContext, useEffect, useMemo, useState } from "
 export type AuthRole = "ADMIN" | "USER" | string;
 
 export type AuthUser = {
-  username?: string;
+  personId?: number;
   email?: string;
   roles: AuthRole[];
   rawClaims: Record<string, unknown>;
@@ -108,7 +108,7 @@ function buildAuthUser(token: string | null): AuthUser | null {
   }
 
   return {
-    username: String(claims.sub ?? claims.username ?? claims.login ?? "") || undefined,
+    personId: typeof claims.sub === "string" && /^person:[1-9][0-9]*$/.test(claims.sub) ? Number(claims.sub.slice(7)) : undefined,
     email: String(claims.email ?? "") || undefined,
     roles: extractRoles(claims),
     rawClaims: claims,
@@ -117,7 +117,16 @@ function buildAuthUser(token: string | null): AuthUser | null {
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [token, setTokenState] = useState<string | null>(() =>
-    localStorage.getItem("accessToken")
+    (() => {
+      const saved = localStorage.getItem("accessToken");
+      if (!saved) return null;
+      const claims = parseJwtPayload(saved);
+      if (!claims || typeof claims.sub !== "string" || !/^person:[1-9][0-9]*$/.test(claims.sub) || typeof claims.exp !== "number" || claims.exp * 1000 <= Date.now()) {
+        localStorage.removeItem("accessToken");
+        return null;
+      }
+      return saved;
+    })()
   );
 
   useEffect(() => {

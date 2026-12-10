@@ -1,26 +1,145 @@
 import { INSTRUCTOR_DIRECTIONS, getDirections, formatDirections } from "../types/instructorDirections";
-import { type FormEvent, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { ApiError, instructorApi, type InstructorBooking, type InstructorProfile, type ScheduleSlot, type ServiceOffer, type InstructorImage } from "../api/instructorMarketplaceApi";
+import { InstructorBookingCard, useBookingUnread } from "../components/InstructorBookingCard";
+import { InstructorWorkCalendar } from "../components/InstructorWorkCalendar";
+import { SupportPanel } from "../components/SupportPanel";
+import { MonthCalendar, monthDays } from "../components/MonthCalendar";
 import { BookingCompletionActions, bookingStatusLabel, paymentStatusLabel, bookingTime } from "../components/BookingCompletionActions";
-import { chatApi } from "../api/chatApi";
+import { useHistoryPage } from "../components/useHistoryPage";
+import { BookingFilters, Pagination } from "../components/ListControls";
+import { ChatList } from "./chat/ChatsPage";
 import { useChatRealtime } from "../api/chatRealtime";
 import { useAuth } from "../auth/AuthProvider";
 import "./services/instructors/InstructorMarketplace.css";
+const CANCEL_REASONS = [
+    ["ILLNESS", "Болезнь или травма"], ["PERSONAL", "Личные обстоятельства"],
+    ["WEATHER", "Погодные условия или закрытие трасс"], ["SCHEDULE_CONFLICT", "Изменение расписания"], ["OTHER", "Другая причина"]
+];
+const timeLabel = (hour: number) => `${String(Math.floor(hour)).padStart(2, "0")}:${hour % 1 ? "30" : "00"}`;
+const hourValue = (value: string) => Number(value.slice(0, 2)) + Number(value.slice(3, 5)) / 60;
+const workIntervals = Array.from({ length: 13 }, (_, i) => 9 + i);
+const reservedBooking = (b: InstructorBooking) => ["PENDING_PAYMENT", "CONFIRMED"].includes(b.status)
+    && (b.status !== "PENDING_PAYMENT" || !b.paymentExpiresAt || Date.parse(b.paymentExpiresAt.slice(0, 19) + "+03:00") > Date.now());
+const resortDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
+const initialScheduleDay = () => {
+    const date = new URLSearchParams(window.location.search).get("day");
+    return date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= resortDay() && date <= resortDay(60) && !Number.isNaN(Date.parse(`${date}T12:00:00+03:00`)) ? date : resortDay(1);
+};
 const WORK_AREAS = ["Архыз", "Романтик", "Лунная поляна", "Северный склон", "Южный склон"];
 const EXPERIENCE_OPTIONS = Array.from({ length: 20 }, (_, i) => i + 1);
 const blank: any = { type: "SKI", directions: ["SKI"], publicName: "", profileImageUrl: "", description: "", experienceYears: 1, languages: "Русский", hasOwnEquipment: false, worksWithChildren: false, worksWithBeginners: true, worksWithAdvanced: false, worksWithAmateurs: false, videoUrl: "", workArea: "Архыз", certifications: "" };
 const blankVerification: any = { legalFirstName: "", legalLastName: "", legalMiddleName: "", passportSeries: "", passportNumber: "", passportIssuedBy: "", taxId: "", licenseNumber: "" };
-type Tab = "home" | "profile" | "services" | "schedule" | "bookings" | "chats";
+type Tab = "home" | "profile" | "services" | "schedule" | "bookings" | "chats" | "work" | "support";
 export function InstructorAccountPage() {
-    const { hasRole, user } = useAuth(), isInstructor = hasRole("INSTRUCTOR");
-    const { conversations, unreadCount: unread, refresh: refreshChats } = useChatRealtime();
+    const navigate = useNavigate();
+    const location = useLocation();
+    const { hasRole } = useAuth(), isInstructor = hasRole("INSTRUCTOR");
+    const { unreadCount: unread, refresh: refreshChats } = useChatRealtime();
     const [me, setMe] = useState<InstructorProfile | null>(null), [missing, setMissing] = useState(false), [form, setForm] = useState<any>(blank), [verification, setVerification] = useState<any>(blankVerification), [notice, setNotice] = useState(""), [err, setErr] = useState("");
     const [images, setImages] = useState<InstructorImage[]>([]);
-    const [tab, setTab] = useState<Tab>(new URLSearchParams(window.location.search).get("tab") === "bookings" ? "bookings" : "home"), [offers, setOffers] = useState<ServiceOffer[]>([]), [slots, setSlots] = useState<ScheduleSlot[]>([]), [bookings, setBookings] = useState<InstructorBooking[]>([]);
+    const [servicesLoaded, setServicesLoaded] = useState(false);
+    const [tab, setTab] = useState<Tab>((() => { const requested = new URLSearchParams(window.location.search).get("tab"); return (["home", "profile", "services", "schedule", "bookings", "chats", "work", "support"] as Tab[]).includes(requested as Tab) ? requested as Tab : "home"; })()), [offers, setOffers] = useState<ServiceOffer[]>([]), [slots, setSlots] = useState<ScheduleSlot[]>([]), [bookings, setBookings] = useState<InstructorBooking[]>([]);
     const [of, setOf] = useState<ServiceOffer>({ activityType: "SKI", serviceType: "INDIVIDUAL", priceUnit: "HOUR", name: "Индивидуальное занятие", description: "", price: 5000, currency: "RUB", durationMinutes: 60, minParticipants: 1, maxParticipants: 1, isActive: true });
     const [editingOffer, setEditingOffer] = useState<number | null>(null);
-    const [sl, setSl] = useState<ScheduleSlot>({ availableDate: "", startTime: "09:00", endTime: "10:00", available: true, isActive: true });
+    const [sl, setSl] = useState<ScheduleSlot>({ availableDate: initialScheduleDay(), startTime: "09:00", endTime: "16:00", available: true, isActive: true });
+    const [scheduleBusy, setScheduleBusy] = useState(false);
+    const [scheduleMonth, setScheduleMonth] = useState(() => initialScheduleDay().slice(0, 7));
+    const [occupiedLoading, setOccupiedLoading] = useState(true);
+    const [occupiedError, setOccupiedError] = useState("");
+    const [occupiedDay, setOccupiedDay] = useState("");
+    const [monthBookings, setMonthBookings] = useState<InstructorBooking[]>([]);
+    const [monthError, setMonthError] = useState("");
+    const [monthLoaded, setMonthLoaded] = useState(false);
+    const [bookingFilter, setBookingFilter] = useState("ALL");
+    const [requestedBookingPage, setRequestedBookingPage] = useState(0);
+    const [targetBooking, setTargetBooking] = useState(() => Number(window.location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined);
+    const targetScrolled = useRef(false);
+    const history = useHistoryPage(true, isInstructor, bookingFilter, requestedBookingPage, targetBooking);
+    const bookingPage = history.data;
+    const setBookingPage = (page: number) => { setTargetBooking(undefined); setRequestedBookingPage(page); };
+    const visibleBookings = bookingPage.items.flatMap(item => item.kind === "booking" ? [item.booking] : []);
+    useEffect(() => {
+        if (tab === "bookings" && targetBooking && !targetScrolled.current && !history.loading) {
+            const target = document.getElementById(`booking-${targetBooking}`);
+            if (target) { target.scrollIntoView({ block: "center" }); targetScrolled.current = true; }
+        }
+    }, [tab, targetBooking, bookingPage, history.loading]);
+    useEffect(() => {
+        if (!isInstructor || tab !== "schedule") return;
+        let active = true;
+        setOccupiedLoading(true); setOccupiedError(""); setBookings([]); setOccupiedDay("");
+        const load = () => instructorApi.occupied(sl.availableDate).then(items => { if (active) { setBookings(items); setOccupiedError(""); setOccupiedDay(sl.availableDate); setOccupiedLoading(false); } }).catch(() => { if (active) { setOccupiedError("Не удалось проверить бронирования. Повторяем загрузку автоматически."); setOccupiedLoading(false); } });
+        void load(); const timer = window.setInterval(load, 15000);
+        return () => { active = false; window.clearInterval(timer); };
+    }, [isInstructor, tab, sl.availableDate]);
+    useEffect(() => {
+        if (!isInstructor || tab !== "schedule") return;
+        let active = true;
+        setMonthBookings([]); setMonthError(""); setMonthLoaded(false);
+        const loadMonth = () => instructorApi.calendar(scheduleMonth).then(items => { if (active) { setMonthBookings(items); setMonthError(""); setMonthLoaded(true); } }).catch(() => { if (active) { setMonthError("Не удалось загрузить бронирования месяца"); setMonthLoaded(false); } });
+        void loadMonth();
+        const timer = window.setInterval(loadMonth, 15000);
+        return () => { active = false; window.clearInterval(timer); };
+    }, [isInstructor, tab, scheduleMonth]);
+    const bookingUnread = useBookingUnread(isInstructor);
+    const [nextBooking, setNextBooking] = useState<InstructorBooking>();
+    useEffect(() => {
+        if (!isInstructor) return;
+        let active = true;
+        const loadNext = () => instructorApi.nextBooking().then(item => {
+            if (active) setNextBooking(item);
+        }).catch(() => undefined);
+        void loadNext(); const timer = window.setInterval(loadNext, 15000);
+        return () => { active = false; window.clearInterval(timer); };
+    }, [isInstructor]);
+    function openBooking(id: number) {
+        setTab("bookings"); setBookingFilter("ALL"); setRequestedBookingPage(0);
+        targetScrolled.current = false; setTargetBooking(id);
+        navigate(`/instructor-account?tab=bookings&day=${sl.availableDate}#booking-${id}`);
+    }
+    function switchTab(value: Tab) {
+        setTab(value);
+        if (value === "bookings") { setTargetBooking(undefined); targetScrolled.current = false; }
+        navigate(`/instructor-account?tab=${value}${value === "schedule" ? `&day=${sl.availableDate}` : ""}`);
+    }
+    useEffect(() => {
+        const query = new URLSearchParams(location.search);
+        const requested = query.get("tab") as Tab | null;
+        if (requested && (["home", "profile", "services", "schedule", "bookings", "chats", "work", "support"] as Tab[]).includes(requested)) setTab(requested);
+        else setTab("home");
+        const date = query.get("day");
+        if (date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= resortDay() && date <= resortDay(60) && !Number.isNaN(Date.parse(`${date}T12:00:00+03:00`))) {
+            setSl(previous => ({ ...previous, availableDate: date })); setScheduleMonth(date.slice(0, 7));
+        }
+        const id = Number(location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined;
+        if (requested === "bookings" && id) {
+            setBookingFilter("ALL"); setRequestedBookingPage(0); targetScrolled.current = false; setTargetBooking(id);
+        } else if (requested === "bookings") {
+            setTargetBooking(undefined);
+        }
+    }, [location.search, location.hash]);
+    const [cancelTarget, setCancelTarget] = useState<InstructorBooking | null>(null);
+    const [cancelReason, setCancelReason] = useState("");
+    const [cancelBusy, setCancelBusy] = useState(false);
+    const [cancelError, setCancelError] = useState("");
+    function openCancel(booking: InstructorBooking) {
+        setCancelTarget(booking); setCancelReason(""); setCancelError("");
+    }
+    async function confirmCancel() {
+        if (!cancelTarget || !cancelReason || cancelBusy) return;
+        setCancelBusy(true); setCancelError("");
+        try {
+            await (cancelTarget.status === "PENDING_INSTRUCTOR"
+                ? instructorApi.declineBooking(cancelTarget.id, cancelReason)
+                : instructorApi.instructorCancelBooking(cancelTarget.id, cancelReason));
+            void history.refresh();
+            setCancelTarget(null); setNotice("Заявка отменена. Клиенту отправлено уведомление.");
+            void refreshChats();
+        } catch (e: any) { setCancelError(e?.message || "Не удалось отменить заявку"); }
+        finally { setCancelBusy(false); }
+    }
     async function load() {
         setErr("");
         try {
@@ -33,6 +152,7 @@ export function InstructorAccountPage() {
                 return;
             }
             setMe(m);
+            setOf(previous => ({ ...previous, activityType: getDirections(m)[0] || "SKI" }));
             setForm({ ...blank, ...m, directions: getDirections(m) });
             setMissing(false);
             try {
@@ -43,20 +163,16 @@ export function InstructorAccountPage() {
                 setErr(e?.message || "Не удалось загрузить фотографии");
             }
             if (isInstructor) {
-                const [servicesResult, scheduleResult, bookingsResult, conversationsResult] = await Promise.allSettled([
+                const [servicesResult, scheduleResult] = await Promise.allSettled([
                     instructorApi.myServices(),
-                    instructorApi.mySchedule(),
-                    instructorApi.instructorBookings(),
-                    chatApi.list()
+                    instructorApi.mySchedule()
                 ]);
-                if (servicesResult.status === "fulfilled")
-                    setOffers(servicesResult.value);
+                if (servicesResult.status === "fulfilled") {
+                    setOffers(servicesResult.value); setServicesLoaded(true);
+                } else { setServicesLoaded(false); setErr("Не удалось загрузить услуги инструктора"); }
                 if (scheduleResult.status === "fulfilled")
                     setSlots(scheduleResult.value);
-                if (bookingsResult.status === "fulfilled")
-                    setBookings(bookingsResult.value);
-                if (conversationsResult.status === "fulfilled")
-                    void refreshChats();
+                void refreshChats();
             }
         }
         catch (e: any) {
@@ -70,24 +186,9 @@ export function InstructorAccountPage() {
     }
     useEffect(() => { void load(); }, [isInstructor]);
     useEffect(() => {
-        if (!isInstructor)
-            return;
-        if (tab === "bookings" || tab === "home")
-            void instructorApi.instructorBookings().then(setBookings).catch(() => { });
-        if (tab === "chats" || tab === "home")
-            void refreshChats();
+        if (isInstructor && (tab === "bookings" || tab === "home")) void history.refresh();
+        if (isInstructor && (tab === "chats" || tab === "home")) void refreshChats();
     }, [tab, isInstructor]);
-    useEffect(() => {
-        if (tab !== "bookings" || !isInstructor) return;
-        const refresh = () => instructorApi.instructorBookings().then(setBookings).catch(() => undefined);
-        const timer = window.setInterval(refresh, 15000);
-        return () => window.clearInterval(timer);
-    }, [tab, isInstructor]);
-    useEffect(() => {
-        if (tab === "bookings" && window.location.hash.startsWith("#booking-")) {
-            document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "center" });
-        }
-    }, [tab, bookings.length]);
     const pending = me?.verificationStatus === "PENDING_VERIFICATION", rejected = me?.verificationStatus === "REJECTED", suspended = me?.verificationStatus === "SUSPENDED";
     async function save(e: FormEvent) { e.preventDefault(); try {
         if (!getDirections(form).length)
@@ -155,6 +256,7 @@ export function InstructorAccountPage() {
     } }
     async function addOffer(e: FormEvent) { e.preventDefault(); try {
         setErr("");
+        if (!getDirections(me || form).includes(of.activityType)) throw new Error("Выберите направление из вашего профиля");
         if (of.minParticipants < 1 || of.maxParticipants < of.minParticipants)
             throw new Error("Проверьте количество участников: значение «до» не может быть меньше «от». ");
         if (of.durationMinutes < 1)
@@ -171,76 +273,141 @@ export function InstructorAccountPage() {
         }
         setOffers(await instructorApi.myServices());
         setEditingOffer(null);
+        setOf({ activityType: getDirections(me || form)[0] || "SKI", serviceType: "INDIVIDUAL", priceUnit: "HOUR", name: "Индивидуальное занятие", description: "", price: 5000, currency: "RUB", durationMinutes: 60, minParticipants: 1, maxParticipants: 1, isActive: true });
     }
     catch (e: any) {
         setErr(e?.message || "Не удалось сохранить услугу");
     } }
     function editOffer(o: ServiceOffer) { setOf({ ...o, name: o.serviceType === "GROUP" ? "Групповое занятие" : "Индивидуальное занятие", durationMinutes: 60, priceUnit: "HOUR", minParticipants: o.serviceType === "GROUP" ? Math.min(10, Math.max(2, o.minParticipants)) : 1, maxParticipants: o.serviceType === "GROUP" ? Math.min(10, Math.max(2, o.maxParticipants)) : 1 }); setEditingOffer(o.id || null); }
-    function dateOnly(d: Date) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
-    function slotState(s: ScheduleSlot) { const end = new Date(`${s.availableDate}T${s.endTime}`); if (end.getTime() < Date.now())
-        return "expired"; const occupied = bookings.some(b => b.paymentStatus === "PAID" && ["CONFIRMED", "COMPLETED"].includes(b.status) && b.startAt.startsWith(`${s.availableDate}T`) && new Date(b.startAt) < new Date(`${s.availableDate}T${s.endTime}`) && new Date(b.endAt) > new Date(`${s.availableDate}T${s.startTime}`)); return occupied ? "booked" : "free"; }
-    async function addSlot(e: FormEvent) { e.preventDefault(); try {
-        setErr("");
-        if (!sl.availableDate)
-            throw new Error("Укажите дату");
-        if (!sl.startTime || !sl.endTime)
-            throw new Error("Укажите время начала и окончания");
-        const start = new Date(`${sl.availableDate}T${sl.startTime}`), end = new Date(`${sl.availableDate}T${sl.endTime}`);
-        const max = new Date();
-        max.setDate(max.getDate() + 60);
-        if (start.getTime() <= Date.now())
-            throw new Error("Нельзя добавить прошедшее время");
-        if (start >= end)
-            throw new Error("Время окончания должно быть позже времени начала");
-        if (start > max)
-            throw new Error("Расписание можно добавить максимум на 60 дней вперёд");
-        const overlap = slots.some(x => x.availableDate === sl.availableDate && new Date(`${x.availableDate}T${x.startTime}`) < end && new Date(`${x.availableDate}T${x.endTime}`) > start);
-        if (overlap)
-            throw new Error("Этот временной промежуток пересекается с уже добавленным");
-        await instructorApi.addSchedule(sl);
-        setSlots(await instructorApi.mySchedule());
-        setNotice("Свободное время добавлено");
+    function occupiedHour(hour: number) {
+        const start = Date.parse(`${sl.availableDate}T${timeLabel(hour)}:00+03:00`);
+        const end = start + 3600000;
+        return bookings.some(b => ["PENDING_PAYMENT", "CONFIRMED"].includes(b.status)
+            && (b.status !== "PENDING_PAYMENT" || !b.paymentExpiresAt || Date.parse(b.paymentExpiresAt.slice(0, 19) + "+03:00") > Date.now())
+            && Date.parse(b.startAt.slice(0, 19) + "+03:00") < end && Date.parse(b.endAt.slice(0, 19) + "+03:00") > start);
     }
-    catch (e: any) {
-        setErr(e?.message || "Не удалось добавить время");
-    } }
+    const daySlots = slots.filter(s => s.availableDate === sl.availableDate && s.isActive !== false);
+    function hourOpen(hour: number) {
+        return [hour, hour + .5].every(part => daySlots.some(slot => slot.available !== false && slot.startTime.slice(0, 5) <= timeLabel(part) && (slot.endTime.slice(0, 5) === "00:00" || slot.endTime.slice(0, 5) >= timeLabel(part + .5))));
+    }
+    function chooseScheduleDay(day: string) { setSl(previous => ({ ...previous, availableDate: day })); navigate(`/instructor-account?tab=schedule&day=${day}`, { replace: true }); setErr(""); setNotice(""); }
+    function chooseScheduleMonth(month: string) { setScheduleMonth(month); chooseScheduleDay(month === resortDay().slice(0, 7) ? resortDay() : `${month}-01`); }
+    const scheduleCounts: Record<string, number> = {};
+    const scheduleStates: Record<string, "open" | "booked" | "unset" | "closed"> = {};
+    if (monthLoaded) for (const date of monthDays(scheduleMonth)) {
+        const dailySlots = slots.filter(s => s.availableDate === date && s.isActive !== false);
+        const booked = monthBookings.filter(b => reservedBooking(b) && b.startAt.slice(0, 10) <= date && b.endAt.slice(0, 10) >= date);
+        scheduleStates[date] = booked.length ? "booked" : dailySlots.some(s => s.available !== false) ? "open" : dailySlots.length ? "closed" : "unset";
+        if (booked.length) scheduleCounts[date] = booked.length;
+    }
+    async function addRange(start: number, end: number) {
+        if (scheduleBusy) return;
+        setErr(""); setNotice("");
+        try {
+            setScheduleBusy(true);
+            await instructorApi.toggleScheduleRange({ ...sl, startTime: timeLabel(start), endTime: timeLabel(end) });
+            setSlots(await instructorApi.mySchedule());
+            setNotice("Расписание обновлено. Забронированные часы сохранены.");
+        } catch (e: any) { setErr(e?.message || "Не удалось добавить время"); }
+        finally { setScheduleBusy(false); }
+    }
+    function presetOpen(start: number, end: number) {
+        const available = workIntervals.filter(hour => hour >= start && hour < end && !occupiedHour(hour) && Date.parse(`${sl.availableDate}T${timeLabel(hour)}:00+03:00`) > Date.now());
+        return available.length > 0 && available.every(hourOpen);
+    }
+    function openPreset(start: number, end: number) {
+        const first = workIntervals.find(hour => hour >= start && hour < end && Date.parse(`${sl.availableDate}T${timeLabel(hour)}:00+03:00`) > Date.now());
+        if (first === undefined) { setErr("Выбранный рабочий период уже закончился."); return; }
+        void addRange(first, end);
+    }
     if (!isInstructor)
         return <div className="im-page"><div className="im-account-head"><div><span className="im-kicker">СТАТЬ ИНСТРУКТОРОМ</span><h1>Заявка инструктора</h1></div><Link className="btn" to="/profile">← Личный кабинет</Link></div>{notice && <div className="im-notice">{notice}</div>}{err && <div className="im-error">{err}</div>}{pending && <section className="card im-account-section"><h2>Заявка на рассмотрении</h2><p>Администратор проверяет ваши данные и документы. Пока проверка не завершена, изменить или повторно отправить заявку нельзя.</p></section>}{me?.verificationStatus === "VERIFIED" && <section className="card im-account-section"><h2>Заявка подтверждена</h2><p>Вам присвоена роль инструктора. Перезайдите в аккаунт, чтобы JWT получил новую роль и появился рабочий кабинет.</p></section>}{rejected && <section className="card im-account-section"><h2>Заявка возвращена на исправление</h2><div className="im-error">Причина: {me?.rejectionReason || "Администратор не указал причину"}</div><p>Исправьте данные ниже и отправьте заявку повторно.</p></section>}{!pending && me?.verificationStatus !== "VERIFIED" && <ApplicationForm form={form} setForm={setForm} verification={verification} setVerification={setVerification} save={save} submit={submit} images={images} galleryUpload={addGalleryImage} galleryRemove={removeGalleryImage} hasProfile={!missing}/>}</div>;
     return <div className="im-page"><div className="im-account-head"><div><span className="im-kicker">РАБОЧАЯ ПАНЕЛЬ</span><h1>Кабинет инструктора</h1></div><Link className="btn" to="/profile">← Личный кабинет</Link></div>{notice && <div className="im-notice">{notice}</div>}{err && <div className="im-error">{err}</div>}{suspended && <div className="im-error">Работа кабинета ограничена администратором. Причина: {me?.suspensionReason}</div>}
- <div className="im-cabinet-tabs">{([['home', 'Главная'], ['profile', 'Профиль'], ['services', 'Услуги и цены'], ['schedule', 'Расписание'], ['bookings', 'Заявки и история'], ['chats', `Чаты${unread ? ` (${unread})` : ''}`]] as [
+ <div className="im-cabinet-tabs">{([['home', 'Главная'], ['profile', 'Профиль'], ['services', 'Услуги и цены'], ['schedule', 'Расписание'], ['bookings', 'Заявки и история'], ['work', 'Моя работа'], ['support', 'Поддержка'], ['chats', `Чаты${unread ? ` (${unread})` : ''}`]] as [
         Tab,
         string
-    ][]).map(([id, t]) => <button key={id} className={tab === id ? "btn btn-primary" : "btn"} onClick={() => setTab(id)}>{t}</button>)}</div>
- {tab === "home" && <section className="card im-account-section"><div className="im-home-profile"><div>{images[0]?.imageUrl ? <img className="im-home-avatar" src={(images.find(i => i.mainImage) || images[0]).imageUrl} alt="Фото инструктора"/> : <div className="im-avatar big">{(me?.publicName || me?.firstName || "И")[0]}</div>}</div><div><span className="im-kicker">ПРОФИЛЬ ИНСТРУКТОРА</span><h2>{me?.publicName || [me?.firstName, me?.lastName].filter(Boolean).join(" ") || "Инструктор"}</h2><p><b>{formatDirections(me)}</b> · стаж {me?.experienceYears ?? "—"} лет · {me?.workArea || "Зона не указана"}</p><p>{me?.description || "Добавьте информацию о себе в разделе «Профиль»."}</p><div className="im-tags">{me?.worksWithBeginners && <span>Начинающие</span>}{me?.worksWithAmateurs && <span>Любители</span>}{me?.worksWithAdvanced && <span>Продвинутые</span>}{me?.worksWithChildren && <span>Дети</span>}</div></div></div>{me?.pendingProfileChange && <div className="im-notice">Изменения профиля №{me.pendingProfileChange.id} находятся на проверке. До решения администратора посетители видят предыдущую подтверждённую версию.</div>}<div className="im-home-actions"><button className="btn" onClick={() => setTab("profile")}>Изменить профиль</button><button className="btn" onClick={() => setTab("services")}>Услуги и цены</button><button className="btn" onClick={() => setTab("schedule")}>Расписание</button><button className="btn btn-primary" onClick={() => setTab("bookings")}>Заявки ({bookings.filter(b => b.status === "PENDING_INSTRUCTOR").length})</button><button className="btn" onClick={() => setTab("chats")}>Чаты ({unread})</button></div></section>}
+    ][]).map(([id, t]) => <button key={id} className={tab === id ? "btn btn-primary" : "btn"} onClick={() => switchTab(id)}>{t}</button>)}<Link className="btn" to="/profile?tab=notifications">Настройки уведомлений</Link></div>
+ {me?.verificationStatus === "VERIFIED" && me.status === "PUBLISHED" && servicesLoaded && offers.length === 0 && <div className="im-notice">Ваша страница активна, но услуги не указаны. Пользователи не смогут отправлять заявки. <button className="btn" onClick={() => switchTab("services")}>Добавить услуги</button></div>}
+ {tab === "home" && nextBooking && <section className="card tz-next-booking"><h2>Ближайшее занятие</h2><InstructorBookingCard compact showDate booking={nextBooking} unread={bookingUnread[nextBooking.conversationId || 0] || 0} onSelect={() => openBooking(nextBooking.id)}/></section>}
+ {tab === "home" && <section className="card im-account-section"><div className="im-home-profile"><div>{images[0]?.imageUrl ? <img className="im-home-avatar" src={(images.find(i => i.mainImage) || images[0]).imageUrl} alt="Фото инструктора"/> : <div className="im-avatar big">{(me?.publicName || me?.firstName || "И")[0]}</div>}</div><div><span className="im-kicker">ПРОФИЛЬ ИНСТРУКТОРА</span><h2>{me?.publicName || [me?.firstName, me?.lastName].filter(Boolean).join(" ") || "Инструктор"}</h2><p><b>{formatDirections(me)}</b> · стаж {me?.experienceYears ?? "—"} лет · {me?.workArea || "Зона не указана"}</p><p>{me?.description || "Добавьте информацию о себе в разделе «Профиль»."}</p><div className="im-tags">{me?.worksWithBeginners && <span>Начинающие</span>}{me?.worksWithAmateurs && <span>Любители</span>}{me?.worksWithAdvanced && <span>Продвинутые</span>}{me?.worksWithChildren && <span>Дети</span>}</div></div></div>{me?.pendingProfileChange && <div className="im-notice">Изменения профиля №{me.pendingProfileChange.id} находятся на проверке. До решения администратора посетители видят предыдущую подтверждённую версию.</div>}<div className="im-home-actions"><button className="btn" onClick={() => switchTab("profile")}>Изменить профиль</button><button className="btn" onClick={() => switchTab("services")}>Услуги и цены</button><button className="btn" onClick={() => switchTab("schedule")}>Расписание</button><button className="btn btn-primary" onClick={() => switchTab("bookings")}>Заявки ({bookingPage.counts.PENDING_INSTRUCTOR || 0})</button><button className="btn" onClick={() => switchTab("chats")}>Чаты ({unread})</button></div></section>}
  {tab === "profile" && <section className="card im-account-section"><h2>Публичный профиль</h2><p className="help">Имя, фото, стаж, специализация и описание меняются только после проверки администратором.</p><InstructorGallery images={images} upload={addGalleryImage} remove={removeGalleryImage} mainUrl={form.profileImageUrl} selectMain={(url: string) => setForm({ ...form, profileImageUrl: url })} disabled={!!me?.pendingProfileChange}/><ProfileForm form={form} setForm={setForm} save={save} disabled={!!me?.pendingProfileChange}/>{me?.pendingProfileChange && <p className="help">Новый запрос на изменение можно отправить после решения по текущему.</p>}</section>}
- {tab === "services" && <section className="card im-account-section"><h2>Услуги и цены</h2><p className="help">Настройте стоимость, длительность занятия и допустимое количество участников. Все числовые поля подписаны.</p><div className="im-manage-list">{offers.map(o => <div key={o.id}><span><b>{o.name}</b><small>Цена: {o.price.toLocaleString()} ₽ · Длительность: {o.durationMinutes} мин · Участников: {o.minParticipants}–{o.maxParticipants}</small></span><span className="im-row-actions"><button className="btn" onClick={() => editOffer(o)}>Изменить</button><button className="btn" onClick={async () => { await instructorApi.deleteService(o.id!); setOffers(await instructorApi.myServices()); }}>Удалить</button></span></div>)}</div><form className="im-form-grid" onSubmit={addOffer}><label className="span2">Название услуги<select className="input" value={of.serviceType} onChange={e => {
+ {tab === "services" && <section className="card im-account-section"><h2>Услуги и цены</h2><p className="help">Управляйте опубликованными услугами и ценами за час.</p><div className="im-service-heading"><h3>Мои услуги</h3><span>{offers.length} добавлено</span></div>{!offers.length && <p className="im-empty-note">Услуг пока нет. Добавьте первую ниже.</p>}<div className="im-manage-list im-service-list">{offers.map(o => <div key={o.id}><span><small>{o.activityType === "SKI" ? "Горные лыжи" : (INSTRUCTOR_DIRECTIONS.find(d => d.value === o.activityType)?.label || o.activityType)}</small><b>{o.name}</b><small>Участников: {o.minParticipants}–{o.maxParticipants} · {o.isActive === false ? "Неактивна" : "Активна"}</small></span><strong>{o.price.toLocaleString("ru-RU")} ₽ / час</strong><span className="im-row-actions"><button className="btn" onClick={() => { editOffer(o); document.querySelector(".im-service-editor")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Изменить</button><button className="btn" onClick={async () => { if (!window.confirm("Удалить эту услугу?")) return; try { await instructorApi.deleteService(o.id!); setOffers(await instructorApi.myServices()); } catch (e: any) { setErr(e?.message || "Не удалось удалить услугу"); } }}>Удалить</button></span></div>)}</div><div className="im-service-editor"><h3>{editingOffer ? "Редактирование услуги" : "Новая услуга"}</h3><form className="im-form-grid" onSubmit={addOffer}><label>Направление<select className="input" value={of.activityType} onChange={e => setOf({ ...of, activityType: e.target.value })}>{INSTRUCTOR_DIRECTIONS.filter(d => getDirections(me || form).includes(d.value)).map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</select></label><label>Название услуги<select className="input" value={of.serviceType} onChange={e => {
     const group = e.target.value === "GROUP";
     setOf({ ...of, serviceType: e.target.value, name: group ? "Групповое занятие" : "Индивидуальное занятие", minParticipants: group ? 2 : 1, maxParticipants: group ? 2 : 1, durationMinutes: 60, priceUnit: "HOUR" });
-}}><option value="INDIVIDUAL">Индивидуальное занятие</option><option value="GROUP">Групповое занятие</option></select></label><label>Цена, ₽<input className="input" type="number" min="0" value={of.price} onChange={e => setOf({ ...of, price: +e.target.value })}/></label><label>Тариф<input className="input" readOnly value="За 1 час"/></label><label>Участников от<select className="input" disabled={of.serviceType !== "GROUP"} value={of.minParticipants} onChange={e => setOf({ ...of, minParticipants: +e.target.value, maxParticipants: Math.max(of.maxParticipants, +e.target.value) })}>{(of.serviceType === "GROUP" ? Array.from({ length: 11 - (2) }, (_, i) => i + (2)) : [1]).map(n => <option key={n} value={n}>{n}</option>)}</select></label><label>Участников до<select className="input" disabled={of.serviceType !== "GROUP"} value={of.maxParticipants} onChange={e => setOf({ ...of, maxParticipants: +e.target.value })}>{(of.serviceType === "GROUP" ? Array.from({ length: 11 - (of.minParticipants) }, (_, i) => i + (of.minParticipants)) : [1]).map(n => <option key={n} value={n}>{n}</option>)}</select></label><button className="btn btn-primary">{editingOffer ? "Обновить услугу" : "Добавить услугу"}</button>{editingOffer && <button type="button" className="btn" onClick={() => setEditingOffer(null)}>Отмена</button>}</form></section>}
- {tab === "schedule" && <section className="card im-account-section"><h2>Расписание</h2><p className="help">Тут вы можете добавить свободные временные промежутки, которые будут отражаться при поиске инструкторов. Укажите конкретную дату и время. Добавлять можно только будущее время, максимум на 60 дней вперёд, без пересечений.</p><form className="im-form-grid im-schedule-form" onSubmit={addSlot}><label>Дата<input className="input" required type="date" min={dateOnly(new Date())} max={dateOnly(new Date(Date.now() + 60 * 86400000))} value={sl.availableDate} onChange={e => setSl({ ...sl, availableDate: e.target.value })}/></label><label>Часовой интервал<select className="input" value={sl.startTime} onChange={e => {
-    const hour = Number(e.target.value.slice(0, 2));
-    setSl({ ...sl, startTime: e.target.value, endTime: `${String(hour + 1).padStart(2, "0")}:00` });
-}}>{Array.from({ length: 23 }, (_, h) => <option key={h} value={`${String(h).padStart(2, "0")}:00`}>{String(h).padStart(2, "0")}:00–{String(h + 1).padStart(2, "0")}:00</option>)}</select></label><button className="btn btn-primary">Добавить время</button></form><div className="im-calendar-head"><h3>{sl.availableDate ? `Интервалы на ${new Date(`${sl.availableDate}T00:00`).toLocaleDateString("ru-RU")}` : "Все добавленные даты"}</h3><small>Свободные интервалы доступны клиентам; оплаченные брони отмечаются как занятые.</small></div><div className="im-manage-list">{slots.filter(s => !sl.availableDate || s.availableDate === sl.availableDate).map(s => { const state = slotState(s); return <div key={s.id} className={`im-slot-${state}`}><span><b>{new Date(`${s.availableDate}T00:00`).toLocaleDateString("ru-RU")} · {s.startTime.slice(0, 5)}–{s.endTime.slice(0, 5)}</b><small>{state === "expired" ? "Просрочено" : state === "booked" ? "Забронировано и оплачено" : "Свободно для бронирования"}</small></span><button className="btn" onClick={async () => { await instructorApi.deleteSchedule(s.id!); setSlots(await instructorApi.mySchedule()); }}>Удалить</button></div>; })}</div></section>}
+}}><option value="INDIVIDUAL">Индивидуальное занятие</option><option value="GROUP">Групповое занятие</option></select></label><label>Цена, ₽<input className="input" type="number" min="0" value={of.price} onChange={e => setOf({ ...of, price: +e.target.value })}/></label><label>Тариф<input className="input" readOnly value="За 1 час"/></label><label>Участников от<select className="input" disabled={of.serviceType !== "GROUP"} value={of.minParticipants} onChange={e => setOf({ ...of, minParticipants: +e.target.value, maxParticipants: Math.max(of.maxParticipants, +e.target.value) })}>{(of.serviceType === "GROUP" ? Array.from({ length: 11 - (2) }, (_, i) => i + (2)) : [1]).map(n => <option key={n} value={n}>{n}</option>)}</select></label><label>Участников до<select className="input" disabled={of.serviceType !== "GROUP"} value={of.maxParticipants} onChange={e => setOf({ ...of, maxParticipants: +e.target.value })}>{(of.serviceType === "GROUP" ? Array.from({ length: 11 - (of.minParticipants) }, (_, i) => i + (of.minParticipants)) : [1]).map(n => <option key={n} value={n}>{n}</option>)}</select></label><button className="btn btn-primary">{editingOffer ? "Обновить услугу" : "Добавить услугу"}</button>{editingOffer && <button type="button" className="btn" onClick={() => setEditingOffer(null)}>Отмена</button>}</form></div></section>}
+ {tab === "schedule" && <section className="card im-account-section">
+    <h2>Расписание</h2><p className="help">Выберите месяц и день. Нажмите на часовой интервал, чтобы изменить его доступность для бронирования. Рабочее время 09:00–22:00 по Архызу.</p>
+    <div className="tz-schedule-overview"><div className="tz-schedule-month"><MonthCalendar month={scheduleMonth} onMonth={chooseScheduleMonth} day={sl.availableDate} onDay={chooseScheduleDay} min={resortDay()} max={resortDay(60)} counts={scheduleCounts} states={scheduleStates}/>
+    <div className="tz-calendar-legend"><span className="tz-day-open">Открыто для бронирования</span><span className="tz-day-booked">Есть бронирования</span><span className="tz-day-unset">Расписание не указано</span><span className="tz-day-closed">Закрыто</span></div>{monthError && <p className="im-error">{monthError}</p>}</div>
+    <aside className="tz-schedule-agenda"><header><h3>Бронирования</h3><span>{new Date(`${sl.availableDate}T12:00:00+03:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" })}</span></header>
+        {occupiedLoading || occupiedDay !== sl.availableDate && !occupiedError ? <p className="help">Загрузка…</p> : occupiedError ? <p className="help">Не удалось загрузить бронирования.</p> : bookings.filter(reservedBooking).length ? <div className="tz-day-bookings">{bookings.filter(reservedBooking).sort((a, b) => a.startAt.localeCompare(b.startAt)).map(b => <InstructorBookingCard key={b.id} compact booking={b} unread={bookingUnread[b.conversationId || 0] || 0} onSelect={() => openBooking(b.id)}/>)}</div> : <p className="help">Бронирований нет.</p>}
+    </aside></div>
+    <div className="im-calendar-head tz-calendar-heading"><div><h3>{new Date(`${sl.availableDate}T12:00:00+03:00`).toLocaleDateString("ru-RU", { dateStyle: "full", timeZone: "Europe/Moscow" })}</h3><small>{bookings.some(reservedBooking) ? workIntervals.some(hourOpen) && workIntervals.filter(hourOpen).every(occupiedHour) ? "Все открытые интервалы забронированы" : "Есть бронирования в этот день" : "Выберите доступное время"}</small></div></div>
+    <div className="tz-schedule-presets">{[[9, 22, "Установить весь день"], [9, 16, "Установить дневное время"], [16, 22, "Установить вечернее время"]].map(([start, end, label]) => <div key={String(label)}><button className={presetOpen(Number(start), Number(end)) ? "btn btn-primary" : "btn"} aria-pressed={presetOpen(Number(start), Number(end))} type="button" disabled={scheduleBusy || occupiedLoading || !!occupiedError || occupiedDay !== sl.availableDate} onClick={() => openPreset(Number(start), Number(end))}>{label}</button><small>{timeLabel(Number(start))}–{timeLabel(Number(end))}: повторное нажатие закрывает свободные часы. Брони сохраняются.</small></div>)}</div>
+    <div className="tz-schedule-range">
+        <label>С<select className="input" value={sl.startTime} onChange={e => setSl(previous => ({ ...previous, startTime: e.target.value, endTime: timeLabel(Math.max(hourValue(e.target.value) + 1, hourValue(previous.endTime))) }))}>{workIntervals.map(hour => <option key={hour} value={timeLabel(hour)}>{timeLabel(hour)}</option>)}</select></label>
+        <label>До<select className="input" value={sl.endTime} onChange={e => setSl(previous => ({ ...previous, endTime: e.target.value }))}>{workIntervals.map(hour => hour + 1).filter(hour => hour > hourValue(sl.startTime)).map(hour => <option key={hour} value={timeLabel(hour)}>{timeLabel(hour)}</option>)}</select></label>
+        <button className="btn" type="button" disabled={scheduleBusy || occupiedLoading || !!occupiedError || occupiedDay !== sl.availableDate} onClick={() => openPreset(hourValue(sl.startTime), hourValue(sl.endTime))}>{presetOpen(hourValue(sl.startTime), hourValue(sl.endTime)) ? "Закрыть для бронирования" : "Открыть для бронирования"}</button>
+    </div>
+    {occupiedError && <p className="im-error" role="alert">{occupiedError}</p>}{occupiedLoading && <p className="help">Проверяем бронирования…</p>}
+    <p className="help">Доступно — можно бронировать. Закрыто — недоступно для бронирования.</p>
+    <div className="im-hour-grid">{workIntervals.map(h => {
+        const past = Date.parse(`${sl.availableDate}T${timeLabel(h)}:00+03:00`) <= Date.now();
+        const state = occupiedHour(h) ? "booked" : past ? "expired" : hourOpen(h) ? "free" : "closed";
+        return <button key={h} type="button" className={`im-hour im-hour-${state}`} aria-pressed={state === "free"} title={state === "free" ? "Доступно для бронирования" : state === "closed" ? "Закрыто для бронирования" : state === "booked" ? "Забронировано" : "Прошло"} disabled={scheduleBusy || occupiedLoading || !!occupiedError || occupiedDay !== sl.availableDate || state === "booked" || state === "expired"} onClick={() => {
+            void addRange(h, h + 1);
+        }}><b>{timeLabel(h)}–{timeLabel(h + 1)}</b><small>{{ free: "Доступно", booked: "Забронировано", expired: "Прошло", closed: "Закрыто" }[state]}</small></button>;
+    })}</div>
+
+ </section>}
  {tab === "bookings" && <section className="card im-account-section">
-    <h2>Заявки и вся история</h2>
-    <div className="im-manage-list booking-cabinet-list">{bookings.map(b => <div key={b.id} id={`booking-${b.id}`}>
-        <span><b>Заявка #{b.id} · {b.serviceName}</b><small>{bookingTime(b.startAt)} — {bookingTime(b.endAt)} · {b.participantsCount} чел.</small><small>{bookingStatusLabel(b.status)} · {paymentStatusLabel(b.paymentStatus)}</small>{b.customerNote && <small>Комментарий: {b.customerNote}</small>}</span>
+    <h2>Заявки и вся история</h2><button className="btn" onClick={() => switchTab("schedule")}>← К расписанию</button>
+    <div className="tz-booking-summary">{[["ACTION", "Ожидают действий"], ["BOOKED", "Забронированы"], ["COMPLETION", "Ожидают завершения"]].map(([id, label]) => <button type="button" className="btn" key={id} onClick={() => { setBookingFilter(id); setBookingPage(0); }}><strong>{bookingPage.counts[id] || 0}</strong> {label}</button>)}</div>
+    <BookingFilters value={bookingFilter} onChange={value => { setBookingFilter(value); setBookingPage(0); }}/>
+    <div className="im-manage-list booking-cabinet-list">{!history.loading && visibleBookings.map(b => <div key={b.id} id={`booking-${b.id}`} className={`tz-booking-${b.status.toLowerCase()}`}>
+        <span><b>Заявка #{b.id} · {b.serviceName}</b><small>{b.customerName || `Клиент #${b.customerId}`}</small><small>{bookingTime(b.startAt)} — {bookingTime(b.endAt)} · {b.participantsCount} чел.</small><small><BookingStatusText status={b.status}/> · {paymentStatusLabel(b.paymentStatus)}</small>{b.customerNote && <small>Комментарий: {b.customerNote}</small>}{b.cancellationReason && <small>Причина отмены: {b.cancellationReason}</small>}</span>
         <strong>{b.totalAmount.toLocaleString()} ₽</strong>
         <span className="booking-order-actions">
-            {b.conversationId && <Link className="btn" to={`/chat/${b.conversationId}`}>История переписки</Link>}
+            {b.conversationId && <Link className="btn" to={`/chat/${b.conversationId}`}>История переписки{bookingUnread[b.conversationId] ? ` (${bookingUnread[b.conversationId]})` : ""}</Link>}
+            {b.conversationId && ["PENDING_INSTRUCTOR", "PENDING_PAYMENT", "CONFIRMED"].includes(b.status) && <Link className="btn" to={`/chat/${b.conversationId}#reschedule`}>Предложить перенос</Link>}
             {b.status === "PENDING_INSTRUCTOR" && <>
-                <button className="btn btn-primary" onClick={async () => { try { await instructorApi.acceptBooking(b.id); setBookings(await instructorApi.instructorBookings()); await refreshChats(); } catch (e: any) { setErr(e.message); } }}>Принять</button>
-                <button className="btn" onClick={async () => { try { await instructorApi.declineBooking(b.id); setBookings(await instructorApi.instructorBookings()); } catch (e: any) { setErr(e.message); } }}>Отклонить</button>
+                <button className="btn btn-primary" onClick={async () => { try { await instructorApi.acceptBooking(b.id); void history.refresh(); await refreshChats(); } catch (e: any) { setErr(e.message); } }}>Принять</button>
+                <button className="btn" onClick={() => openCancel(b)}>Отклонить</button>
             </>}
-            {["PENDING_PAYMENT", "CONFIRMED"].includes(b.status) && <button className="btn" onClick={async () => { try { await instructorApi.instructorCancelBooking(b.id); setBookings(await instructorApi.instructorBookings()); } catch (e: any) { setErr(e.message); } }}>Отменить</button>}
-            <BookingCompletionActions booking={b} role="instructor" onUpdate={next => setBookings(old => old.map(item => item.id === next.id ? next : item))}/>
+            {["PENDING_PAYMENT", "CONFIRMED"].includes(b.status) && <button className="btn" onClick={() => openCancel(b)}>Отменить</button>}
+            <BookingCompletionActions booking={b} role="instructor" onUpdate={() => void history.refresh()}/>
         </span>
+        <div className="tz-booking-status-end"><BookingStatusText status={b.status}/></div>
     </div>)}</div>
-    {!bookings.length && <p>Заявок пока нет.</p>}
+    {history.error && <p className="im-error" role="alert">{history.error}</p>}{history.loading ? <p>Загрузка заявок…</p> : !visibleBookings.length && <p>Заявок по этому фильтру нет.</p>}
+    <Pagination current={bookingPage.page} total={bookingPage.totalPages} setPage={setBookingPage}/>
  </section>}
 
- {tab === "chats" && <section className="card im-account-section"><h2>Чаты</h2><p className="help">Диалоги названы по собеседнику или системному каналу. Последнее сообщение показано отдельно, чтобы нужную переписку было легко найти.</p><div className="im-manage-list">{conversations.map(c => { const other = c.participants?.find((p: any) => p.login && p.login !== user?.username) || c.participants?.[0]; const personName = [(other as any)?.firstName, (other as any)?.lastName].filter(Boolean).join(" "); const chatName = c.title || personName || (c.systemChannel ? c.systemChannel.replaceAll("_", " ") : "Диалог"); return <div key={c.id}><span><b>{chatName}</b><small>{c.lastMessage?.content || "Сообщений пока нет"}</small><small>{c.updatedAt ? new Date(c.updatedAt).toLocaleString("ru-RU") : ""}</small></span>{c.unreadCount > 0 && <strong>{c.unreadCount}</strong>}<Link className="btn btn-primary" to={`/chat/${c.id}`}>Открыть</Link></div>; })}</div>{!conversations.length && <p>Диалогов пока нет.</p>}</section>}
+ {tab === "work" && <InstructorWorkCalendar unread={bookingUnread} onSelect={openBooking}/>}
+ {tab === "support" && <SupportPanel/>}
+ {tab === "chats" && <section className="card im-account-section"><h2>Чаты</h2><ChatList/></section>}
+ {cancelTarget && <CancellationDialog booking={cancelTarget} reason={cancelReason} onReason={setCancelReason} busy={cancelBusy} error={cancelError} close={() => { if (!cancelBusy) setCancelTarget(null); }} confirm={confirmCancel}/>}
  </div>;
+}
+function BookingStatusText({ status }: { status: string }) {
+    return <span className={`tz-status-text tz-status-${status.toLowerCase()}`}>{bookingStatusLabel(status)}</span>;
+}
+function CancellationDialog({ booking, reason, onReason, busy, error, close, confirm }: { booking: InstructorBooking; reason: string; onReason: (value: string) => void; busy: boolean; error: string; close: () => void; confirm: () => void }) {
+    useEffect(() => {
+        const dialog = document.getElementById("im-cancellation-dialog") as HTMLDialogElement | null;
+        dialog?.showModal();
+        return () => dialog?.close();
+    }, []);
+    const decline = booking.status === "PENDING_INSTRUCTOR";
+    return <dialog id="im-cancellation-dialog" className="im-cancellation-dialog" aria-labelledby="im-cancel-title" onCancel={event => { event.preventDefault(); close(); }}>
+        <h2 id="im-cancel-title">{decline ? "Отклонить заявку?" : "Отменить бронирование?"}</h2><p>Заявка №{booking.id} · {booking.serviceName}. Клиент получит уведомление с причиной.</p>
+        {booking.paymentStatus === "PAID" && <p className="im-empty-note">Оплаченный залог будет возвращён клиенту.</p>}
+        <form onSubmit={e => { e.preventDefault(); confirm(); }}>
+            <label>Причина отмены<select className="input" required value={reason} onChange={e => onReason(e.target.value)} disabled={busy}><option value="">Выберите причину</option>{CANCEL_REASONS.map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label>
+            {error && <p className="im-error" role="alert">{error}</p>}
+            <div className="im-row-actions"><button type="button" className="btn" onClick={close} disabled={busy}>Назад</button><button type="submit" className="btn im-danger-btn" disabled={busy || !reason}>{busy ? "Отменяем…" : "Подтвердить отмену"}</button></div>
+        </form>
+    </dialog>;
 }
 function ProfileForm({ form, setForm, save, disabled = false, submitLabel = "Сохранить и отправить на проверку" }: any) {
     return <form className="im-form-grid" onSubmit={save}><div className="span2"><b>Направления обучения</b><div className="im-checks">{INSTRUCTOR_DIRECTIONS.map(x => <label key={x.value}><input type="checkbox" disabled={disabled} checked={getDirections(form).includes(x.value)} onChange={e => {
@@ -249,10 +416,10 @@ function ProfileForm({ form, setForm, save, disabled = false, submitLabel = "С�
                 if (!directions.length)
                     return;
                 setForm({ ...form, directions, type: directions.includes(form.type) ? form.type : directions[0] });
-            }}/>{x.label}</label>)}</div><small className="help">Выберите одно или несколько направлений.</small></div><label>Отображаемое имя<input className="input" disabled={disabled} value={form.publicName || ""} onChange={e => setForm({ ...form, publicName: e.target.value })}/></label><label>Стаж<select className="input" disabled={disabled} value={Math.min(Math.max(Number(form.experienceYears) || 1, 1), 20)} onChange={e => setForm({ ...form, experienceYears: +e.target.value })}>{EXPERIENCE_OPTIONS.map(y => <option key={y} value={y}>{y === 20 ? "20+ лет" : `${y} ${y === 1 ? "год" : y < 5 ? "года" : "лет"}`}</option>)}</select></label><LanguagePicker value={form.languages || ""} disabled={disabled} onChange={(languages: string) => setForm({ ...form, languages })}/><label>Зона работы<select className="input" disabled={disabled} value={form.workArea || "Архыз"} onChange={e => setForm({ ...form, workArea: e.target.value })}>{WORK_AREAS.map(x => <option key={x}>{x}</option>)}</select></label><label>Ссылка на видео<input className="input" disabled={disabled} type="url" placeholder="https://…" value={form.videoUrl || ""} onChange={e => setForm({ ...form, videoUrl: e.target.value })}/></label><label className="span2">О себе<textarea className="input" disabled={disabled} rows={5} value={form.description || ""} onChange={e => setForm({ ...form, description: e.target.value })}/></label><label className="span2">Сертификаты и достижения<textarea className="input" disabled={disabled} value={form.certifications || ""} onChange={e => setForm({ ...form, certifications: e.target.value })}/></label><div className="span2"><b>С кем работает</b><div className="im-checks">{[["worksWithBeginners", "Начинающие"], ["worksWithAmateurs", "Любители"], ["worksWithAdvanced", "Продвинутые"], ["worksWithChildren", "Дети"], ["hasOwnEquipment", "Своё оборудование"]].map(([k, t]) => <label key={k}><input type="checkbox" disabled={disabled} checked={!!form[k]} onChange={e => setForm({ ...form, [k]: e.target.checked })}/>{t}</label>)}</div></div><button disabled={disabled} className="btn btn-primary">{disabled ? "На проверке у админа" : submitLabel}</button></form>;
+            }}/>{x.label}</label>)}</div><small className="help">Выберите одно или несколько направлений.</small></div><label>Отображаемое имя<input className="input" disabled={disabled} value={form.publicName || ""} onChange={e => setForm({ ...form, publicName: e.target.value })}/></label><label>Стаж<select className="input" disabled={disabled} value={Math.min(Math.max(Number(form.experienceYears) || 1, 1), 20)} onChange={e => setForm({ ...form, experienceYears: +e.target.value })}>{EXPERIENCE_OPTIONS.map(y => <option key={y} value={y}>{y === 20 ? "20+ лет" : `${y} ${y === 1 ? "год" : y < 5 ? "года" : "лет"}`}</option>)}</select></label><LanguagePicker value={form.languages || ""} disabled={disabled} onChange={(languages: string) => setForm({ ...form, languages })}/><label>Зона работы<select className="input" disabled={disabled} value={form.workArea || "Архыз"} onChange={e => setForm({ ...form, workArea: e.target.value })}>{WORK_AREAS.map(x => <option key={x}>{x}</option>)}</select></label><label>Ссылка на видео<input className="input" disabled={disabled} type="url" placeholder="https://…" value={form.videoUrl || ""} onChange={e => setForm({ ...form, videoUrl: e.target.value })}/></label><label className="span2">О себе<textarea className="input" disabled={disabled} rows={5} value={form.description || ""} onChange={e => setForm({ ...form, description: e.target.value })}/></label><label className="span2">Сертификаты и достижения<textarea className="input" disabled={disabled} value={form.certifications || ""} onChange={e => setForm({ ...form, certifications: e.target.value })}/></label><div className="span2"><b>С кем работает</b><div className="im-checks">{[["worksWithBeginners", "Начинающие"], ["worksWithAmateurs", "Любители"], ["worksWithAdvanced", "Продвинутые"], ["worksWithChildren", "Дети"]].map(([k, t]) => <label key={k}><input type="checkbox" disabled={disabled} checked={!!form[k]} onChange={e => setForm({ ...form, [k]: e.target.checked })}/>{t}</label>)}</div></div><button disabled={disabled} className="btn btn-primary">{disabled ? "На проверке у админа" : submitLabel}</button></form>;
 }
 function ApplicationForm({ form, setForm, verification, setVerification, save, submit, images, galleryUpload, galleryRemove, hasProfile }: any) { return <><section className="card im-account-section"><h2>1. Публичные данные</h2><InstructorGallery images={images} upload={galleryUpload} remove={galleryRemove} mainUrl={form.profileImageUrl} selectMain={(url: string) => setForm({ ...form, profileImageUrl: url })} disabled={!hasProfile}/>{!hasProfile && <p className="help">Сначала сохраните основные данные заявки. После этого здесь откроется загрузка до 8 фотографий.</p>}<ProfileForm form={form} setForm={setForm} save={save} submitLabel="Сохранить данные заявки"/></section>{hasProfile && <section className="card im-account-section"><h2>2. Данные для проверки</h2><p className="help">Эти данные не публикуются и доступны только администратору.</p><form className="im-form-grid" onSubmit={submit}><label>Имя по документам<input className="input" required value={verification.legalFirstName} onChange={e => setVerification({ ...verification, legalFirstName: e.target.value })}/></label><label>Фамилия<input className="input" required value={verification.legalLastName} onChange={e => setVerification({ ...verification, legalLastName: e.target.value })}/></label><label>Отчество<input className="input" value={verification.legalMiddleName} onChange={e => setVerification({ ...verification, legalMiddleName: e.target.value })}/></label><label>Серия паспорта<input className="input" value={verification.passportSeries} onChange={e => setVerification({ ...verification, passportSeries: e.target.value })}/></label><label>Номер паспорта<input className="input" value={verification.passportNumber} onChange={e => setVerification({ ...verification, passportNumber: e.target.value })}/></label><label>Лицензия / удостоверение<input className="input" value={verification.licenseNumber} onChange={e => setVerification({ ...verification, licenseNumber: e.target.value })}/></label><button className="btn btn-primary">Отправить заявку администратору</button></form></section>}</>; }
-function InstructorGallery({ images, upload, remove, mainUrl, selectMain, disabled = false }: any) { return <div><div className="im-section-title"><div><b>Фотографии</b><small> До 8 фото. Выберите главное фото и сохраните профиль.</small></div><strong>{images.length}/8</strong></div><div className="im-gallery">{images.map((img: any) => <div className="im-gallery-item" key={img.id}><img src={img.imageUrl} alt={img.altText || "Фото инструктора"}/>{(mainUrl ? mainUrl === img.imageUrl : img.mainImage) ? <span>Главное фото</span> : !disabled && <button type="button" className="btn" onClick={() => selectMain(img.imageUrl)}>Сделать главной</button>}{!disabled && <button type="button" className="btn" onClick={() => remove(img.id)}>×</button>}</div>)}{images.length < 8 && !disabled ? <label className="im-gallery-add">+ Добавить фото<input hidden type="file" accept="image/*" onChange={e => upload(e.target.files?.[0])}/></label> : null}</div></div>; }
+function InstructorGallery({ images, upload, remove, mainUrl, selectMain, disabled = false }: any) { return <div><div className="im-section-title"><div><b>Фотографии</b><small> До 8 фото. Выберите главное фото и сохраните профиль.</small></div><strong>{images.length}/8</strong></div><div className="im-gallery">{images.map((img: any) => <div className="im-gallery-item" key={img.id}><img src={img.imageUrl} alt={img.altText || "Фото инструктора"}/>{(mainUrl ? mainUrl === img.imageUrl : img.mainImage) ? <span>Главное фото</span> : !disabled && <button type="button" className="btn im-gallery-main" onClick={() => selectMain(img.imageUrl)}>Сделать главной</button>}{!disabled && <button type="button" className="btn im-gallery-remove" aria-label="Удалить фото" onClick={() => remove(img.id)}>×</button>}</div>)}{images.length < 8 && !disabled ? <label className="im-gallery-add">+ Добавить фото<input hidden type="file" accept="image/*" onChange={e => upload(e.target.files?.[0])}/></label> : null}</div></div>; }
 
 const LANGUAGES = ["Русский", "Английский", "Немецкий", "Французский", "Испанский", "Итальянский", "Турецкий", "Арабский", "Китайский", "Карачаево-балкарский", "Кабардино-черкесский"];
 function LanguagePicker({ value, disabled, onChange }: { value: string; disabled?: boolean; onChange: (value: string) => void }) {

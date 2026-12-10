@@ -1,23 +1,27 @@
+import "../components/Workflow.css";
+import { NotificationSettingsPanel } from "../components/NotificationSettingsPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { FiBell, FiBriefcase, FiChevronRight, FiHelpCircle, FiVolume2, FiVolumeX, FiBookOpen, FiHeart, FiMapPin, FiCalendar, FiCheck, FiAlertCircle, FiUser, FiCamera } from "react-icons/fi";
 import { BookingCompletionActions, bookingStatusLabel, paymentStatusLabel, bookingTime } from "../components/BookingCompletionActions";
-import { instructorApi, type InstructorBooking } from "../api/instructorMarketplaceApi";
+import { instructorApi } from "../api/instructorMarketplaceApi";
 import { accountApi } from "../api/accountApi";
+import { authApi } from "../api/authApi";
+import { useHistoryPage } from "../components/useHistoryPage";
+import { BookingFilters, Pagination } from "../components/ListControls";
 import { useChatRealtime } from "../api/chatRealtime";
 import type {
   AccountProfile,
   AccountProfileUpdateRequest,
   FavoriteResponse,
   FavoriteTargetType,
-  OrderResponse,
-  OrderStatus,
 } from "../api/accountApi";
 import { useAuth } from "../auth/AuthProvider";
 import avatarDefault from "../images/avatar-default.png";
 import "./ProfilePage.css";
 
-type ProfileSection = "overview" | "personal" | "orders" | "favorites" | "instructor" | "security";
+type ProfileSection = "overview" | "personal" | "orders" | "favorites" | "instructor" | "security" | "notifications" | "settings";
 
 type ProfileForm = {
   firstName: string;
@@ -58,13 +62,18 @@ const paymentStatusLabels: Record<string, string> = {
 };
 
 const sectionItems: Array<{ id: ProfileSection; title: string; icon: string }> = [
-  { id: "overview", title: "Обзор", icon: "⌂" },
+  { id: "overview", title: "Мой профиль", icon: "⌂" },
   { id: "personal", title: "Личные данные", icon: "◉" },
   { id: "orders", title: "Мои заказы", icon: "▣" },
   { id: "favorites", title: "Избранное", icon: "♡" },
-  { id: "instructor", title: "Стать инструктором", icon: "◆" },
+  { id: "settings", title: "Настройки", icon: "⚙" },
   { id: "security", title: "Безопасность", icon: "◇" },
 ];
+
+function profileSection(search: string): ProfileSection {
+  const tab = new URLSearchParams(search).get("tab");
+  return tab === "orders" || tab === "notifications" || tab === "settings" || tab === "instructor" ? tab : "overview";
+}
 
 function getErrorMessage(error: unknown) {
   if (error instanceof Error) return error.message;
@@ -103,7 +112,7 @@ function formatMoney(value: number, currency = "RUB") {
 function getDisplayName(profile: AccountProfile | null) {
   if (!profile) return "Профиль";
   const name = [profile.firstName, profile.lastName].filter(Boolean).join(" ").trim();
-  return name || profile.login;
+  return name || "Пользователь";
 }
 
 function toProfileForm(profile: AccountProfile): ProfileForm {
@@ -132,38 +141,30 @@ function favoriteLink(item: FavoriteResponse) {
     INFO_ARTICLE: "info-articles",
   };
 
+  if (item.targetType === "INSTRUCTOR") return `/services/instructors/${item.targetId}`;
   if (item.targetType === "ACCOMMODATION") return `/services/accommodation/${item.targetId}`;
   const resource = resourceMap[item.targetType];
   return resource ? `/services/${resource}` : "/services";
 }
 
 export function ProfilePage() {
-  const { unreadCount: chatUnread } = useChatRealtime();
+  const { soundEnabled, toggleSound } = useChatRealtime();
+  const location = useLocation();
   const { isAdmin, logout } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [section, setSection] = useState<ProfileSection>(new URLSearchParams(window.location.search).get("tab") === "orders" ? "orders" : "overview");
+  const [section, setSection] = useState<ProfileSection>(() => profileSection(location.search));
+  useEffect(() => { setSection(profileSection(location.search)); }, [location.search]);
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
-  const [orders, setOrders] = useState<OrderResponse[]>([]);
-  const [instructorBookings, setInstructorBookings] = useState<InstructorBooking[]>([]);
-  useEffect(() => {
-    if (section !== "orders") return;
-    const refresh = () => instructorApi.myBookings().then(setInstructorBookings).catch(() => undefined);
-    void refresh();
-    const timer = window.setInterval(refresh, 15000);
-    return () => window.clearInterval(timer);
-  }, [section]);
   const [favorites, setFavorites] = useState<FavoriteResponse[]>([]);
-  const [orderFilter, setOrderFilter] = useState<"ALL" | OrderStatus>("ALL");
+  const [orderFilter, setOrderFilter] = useState("ALL");
   const [favoriteFilter, setFavoriteFilter] = useState<"ALL" | FavoriteTargetType>("ALL");
   const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    if (!loading && section === "orders" && window.location.hash.startsWith("#booking-")) {
-      document.getElementById(window.location.hash.slice(1))?.scrollIntoView({ block: "center" });
-    }
-  }, [loading, section, instructorBookings.length]);
   const [saving, setSaving] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+  const [securityAction, setSecurityAction] = useState<"email" | "phone" | "password" | "verify-email" | "verify-phone" | null>(null);
+  const [smsAvailable, setSmsAvailable] = useState<boolean | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [instructorStatus, setInstructorStatus] = useState<string | null>(null);
@@ -184,6 +185,7 @@ export function ProfilePage() {
 
   useEffect(() => {
     void loadAccount();
+    void accountApi.phoneVerificationAvailable().then(setSmsAvailable).catch(() => setSmsAvailable(false));
   }, []);
 
   async function loadAccount() {
@@ -191,19 +193,15 @@ export function ProfilePage() {
     setError(null);
 
     try {
-      const [profileData, orderData, favoriteData] = await Promise.all([
+      const [profileData, favoriteData] = await Promise.all([
         accountApi.getProfile(),
-        accountApi.getOrders(),
         accountApi.getFavorites(),
       ]);
 
       setProfile(profileData);
       setProfileForm(toProfileForm(profileData));
-      setOrders(orderData);
       setFavorites(favoriteData);
-      try { setInstructorBookings(await instructorApi.myBookings()); } catch { setInstructorBookings([]); }
       try {
-        const { instructorApi } = await import("../api/instructorMarketplaceApi");
         const application = await instructorApi.me();
         setInstructorStatus(application?.verificationStatus ?? null);
       } catch { setInstructorStatus(null); }
@@ -214,18 +212,58 @@ export function ProfilePage() {
     }
   }
 
-  const filteredOrders = useMemo(
-    () => (orderFilter === "ALL" ? orders : orders.filter((order) => order.status === orderFilter)),
-    [orders, orderFilter],
-  );
+  const [requestedOrderPage, setRequestedOrderPage] = useState(0);
+  const [targetBooking, setTargetBooking] = useState(() => Number(window.location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined);
+  const targetScrolled = useRef(false);
+  const history = useHistoryPage(false, true, orderFilter, requestedOrderPage, targetBooking);
+  const orderPage = history.data;
+  const setOrderPage = (page: number) => { setTargetBooking(undefined); setRequestedOrderPage(page); };
+  useEffect(() => {
+    if (section === "orders" && targetBooking && !targetScrolled.current && !history.loading) {
+      const target = document.getElementById(`booking-${targetBooking}`);
+      if (target) { target.scrollIntoView({ block: "center" }); targetScrolled.current = true; }
+    }
+  }, [section, targetBooking, orderPage, history.loading]);
 
   const filteredFavorites = useMemo(
     () => (favoriteFilter === "ALL" ? favorites : favorites.filter((item) => item.targetType === favoriteFilter)),
     [favorites, favoriteFilter],
   );
 
-  const completedOrders = orders.filter((order) => order.status === "COMPLETED").length;
-  const activeOrders = orders.filter((order) => order.status === "PENDING" || order.status === "PROCESSING").length;
+  function resetSecurityForms() {
+    setEmailStep("request");
+    setNewEmail("");
+    setEmailPassword("");
+    setEmailCode("");
+    setPhoneStep("request");
+    setNewPhone("");
+    setPhonePassword("");
+    setPhoneCode("");
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+  }
+
+  function selectSecurityAction(action: typeof securityAction) {
+    resetSecurityForms();
+    setError(null);
+    setNotice(null);
+    setSecurityAction(action);
+    if (action === "verify-phone") setNewPhone(profile?.phoneNumber ?? "");
+  }
+
+  function openContactVerification(action: "verify-email" | "verify-phone" | "phone") {
+    setSection("security");
+    selectSecurityAction(action);
+  }
+
+  useEffect(() => {
+    if (section !== "security") {
+      setSecurityAction(null);
+      resetSecurityForms();
+    }
+    if (section !== "overview") setAvatarPickerOpen(false);
+  }, [section]);
 
   async function handleProfileSubmit(event: FormEvent) {
     event.preventDefault();
@@ -248,6 +286,7 @@ export function ProfilePage() {
 
       const updated = await accountApi.updateProfile(payload);
       setProfile(updated);
+      window.dispatchEvent(new Event("tripzon:profile-updated"));
       setProfileForm(toProfileForm(updated));
       setNotice("Личные данные сохранены");
     } catch (err) {
@@ -261,7 +300,13 @@ export function ProfilePage() {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setNotice(null);
+      setError("Выберите изображение JPG, PNG или WEBP размером до 5 МБ.");
+      return;
+    }
 
+    setAvatarPickerOpen(false);
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -269,6 +314,7 @@ export function ProfilePage() {
     try {
       const updated = await accountApi.uploadAvatar(file);
       setProfile(updated);
+      window.dispatchEvent(new Event("tripzon:profile-updated"));
       setProfileForm(toProfileForm(updated));
       setNotice("Фотография профиля обновлена");
     } catch (err) {
@@ -285,6 +331,7 @@ export function ProfilePage() {
     try {
       const updated = await accountApi.deleteAvatar();
       setProfile(updated);
+      window.dispatchEvent(new Event("tripzon:profile-updated"));
       setProfileForm(toProfileForm(updated));
       setNotice("Фотография удалена");
     } catch (err) {
@@ -301,6 +348,7 @@ export function ProfilePage() {
 
     try {
       await accountApi.requestEmailChange(newEmail, emailPassword);
+      setEmailPassword("");
       setEmailStep("confirm");
       setNotice("Код отправлен на новый email");
     } catch (err) {
@@ -318,12 +366,54 @@ export function ProfilePage() {
     try {
       const updated = await accountApi.confirmEmailChange(newEmail, emailCode);
       setProfile(updated);
+      window.dispatchEvent(new Event("tripzon:profile-updated"));
       setProfileForm(toProfileForm(updated));
       setNewEmail("");
       setEmailPassword("");
       setEmailCode("");
       setEmailStep("request");
+      setSecurityAction(null);
       setNotice("Email успешно изменён");
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCurrentEmailRequest() {
+    if (!profile || profile.emailVerified) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await authApi.resendConfirmationCode({ email: profile.email });
+      setEmailCode("");
+      setEmailStep("confirm");
+      setNotice("Код отправлен на ваш email");
+    } catch (err) {
+      if (typeof err === "object" && err !== null && "retryAfter" in err) setEmailStep("confirm");
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCurrentEmailConfirm(event: FormEvent) {
+    event.preventDefault();
+    if (!profile) return;
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await authApi.confirmEmail({ email: profile.email, code: emailCode });
+      const updated = await accountApi.getProfile();
+      setProfile(updated);
+      setProfileForm(toProfileForm(updated));
+      window.dispatchEvent(new Event("tripzon:profile-updated"));
+      resetSecurityForms();
+      setSecurityAction(null);
+      setNotice("Email подтверждён");
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -338,8 +428,9 @@ export function ProfilePage() {
 
     try {
       await accountApi.requestPhoneChange(newPhone, phonePassword);
+      setPhonePassword("");
       setPhoneStep("confirm");
-      setNotice("Код подтверждения отправлен");
+      setNotice("Код подтверждения отправлен по SMS");
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -355,11 +446,13 @@ export function ProfilePage() {
     try {
       const updated = await accountApi.confirmPhoneChange(newPhone, phoneCode);
       setProfile(updated);
+      window.dispatchEvent(new Event("tripzon:profile-updated"));
       setProfileForm(toProfileForm(updated));
       setNewPhone("");
       setPhonePassword("");
       setPhoneCode("");
       setPhoneStep("request");
+      setSecurityAction(null);
       setNotice("Номер телефона подтверждён");
     } catch (err) {
       setError(getErrorMessage(err));
@@ -378,6 +471,7 @@ export function ProfilePage() {
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      setSecurityAction(null);
       setNotice("Пароль успешно изменён");
     } catch (err) {
       setError(getErrorMessage(err));
@@ -419,12 +513,7 @@ export function ProfilePage() {
   return (
     <div className="profile-page">
       <header className="profile-page-heading">
-        <div>
-          <span className="profile-eyebrow">Личный кабинет</span>
-          <h1>Добро пожаловать, {profile.firstName || profile.login}</h1>
-          <p>Управляйте профилем, контактами, заказами и сохранёнными местами.</p>
-          <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:12}}><Link className="btn" to="/chats">Сообщения{chatUnread > 0 ? ` (${chatUnread})` : ""}</Link></div>
-        </div>
+        <h1>Личный кабинет</h1>
       </header>
 
       {notice ? <div className="profile-alert profile-alert-success">{notice}</div> : null}
@@ -432,20 +521,12 @@ export function ProfilePage() {
 
       <div className="profile-layout">
         <aside className="profile-sidebar">
-          <div className="profile-sidebar-user">
-            <img src={avatarSrc} alt={getDisplayName(profile)} />
-            <div>
-              <strong>{getDisplayName(profile)}</strong>
-              <span>@{profile.login}</span>
-            </div>
-          </div>
-
           <nav className="profile-nav" aria-label="Навигация личного кабинета">
             {sectionItems.map((item) => (
               <button
                 type="button"
                 key={item.id}
-                className={section === item.id ? "profile-nav-item is-active" : "profile-nav-item"}
+                className={section === item.id || item.id === "settings" && ["notifications", "instructor"].includes(section) ? "profile-nav-item is-active" : "profile-nav-item"}
                 onClick={() => {
                   setSection(item.id);
                   setError(null);
@@ -453,17 +534,18 @@ export function ProfilePage() {
                 }}
               >
                 <span className="profile-nav-icon">{item.icon}</span>
-                {item.id === "instructor" && profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Кабинет инструктора" : item.title}
-                {item.id === "instructor" && instructorStatus && ["REJECTED","VERIFIED","SUSPENDED"].includes(instructorStatus) ? <span className="profile-nav-count">!</span> : null}
-                {item.id === "orders" && (orders.length+instructorBookings.length) > 0 ? <span className="profile-nav-count">{orders.length+instructorBookings.length}</span> : null}
+                {item.title}
+                {item.id === "settings" && instructorStatus && ["REJECTED","SUSPENDED"].includes(instructorStatus) ? <span className="profile-nav-count">!</span> : null}
+                {item.id === "orders" && (orderPage.counts.ALL || 0) > 0 ? <span className="profile-nav-count">{orderPage.counts.ALL || 0}</span> : null}
                 {item.id === "favorites" && favorites.length > 0 ? <span className="profile-nav-count">{favorites.length}</span> : null}
               </button>
             ))}
+            {profile.roles?.some(r => r.replace(/^ROLE_/, "") === "INSTRUCTOR") && <Link to="/instructor-account" className="profile-nav-item profile-nav-cabinet"><FiBookOpen size={20}/> Кабинет инструктора <FiChevronRight className="profile-nav-arrow" size={15}/></Link>}
           </nav>
 
           <div className="profile-sidebar-footer">
             {isAdmin ? <Link to="/admin" className="profile-side-link">Админ-панель</Link> : null}
-            <Link to="/services" className="profile-side-link">Каталог услуг</Link>
+            <Link to="/services" className="profile-side-link">Каталог услуг</Link><Link to="/support" className="profile-side-link">Поддержка Tripzon</Link>
             <button type="button" className="profile-logout" onClick={logout}>Выйти из аккаунта</button>
           </div>
         </aside>
@@ -471,55 +553,30 @@ export function ProfilePage() {
         <main className="profile-content">
           {section === "overview" ? (
             <div className="profile-section-stack">
-              {profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? (
-                <section className="profile-cabinets-bar" aria-label="Мои кабинеты">
-                  <Link to="/instructor-account" className="profile-cabinet-link">
-                    <span className="profile-cabinet-icon">⌂</span>
-                    <span><strong>Кабинет инструктора</strong><small>Заявки, расписание, услуги и чаты</small></span>
-                    <span className="profile-cabinet-arrow">→</span>
-                  </Link>
-                </section>
-              ) : null}
               <section className="profile-hero-card">
                 <div className="profile-avatar-wrap">
                   <img className="profile-avatar" src={avatarSrc} alt="Фото профиля" />
-                  <button type="button" className="profile-avatar-edit" onClick={() => fileInputRef.current?.click()} title="Изменить фото">✎</button>
                   <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={handleAvatarChange} />
-                </div>
-
-                <div className="profile-identity">
-                  <div className="profile-identity-title">
-                    <h2>{getDisplayName(profile)}</h2>
-                    <span className="profile-account-status">{profile.status === "ACTIVE" ? "Активный аккаунт" : profile.status || "Аккаунт"}</span>
-                  </div>
-                  <p>@{profile.login}</p>
-                  <div className="profile-verifications">
-                    <span className={profile.emailVerified ? "verification-chip is-ok" : "verification-chip"}>✓ Email {profile.emailVerified ? "подтверждён" : "не подтверждён"}</span>
-                    <span className={profile.phoneVerified ? "verification-chip is-ok" : "verification-chip"}>✓ Телефон {profile.phoneVerified ? "подтверждён" : "не подтверждён"}</span>
-                  </div>
                   <div className="profile-avatar-actions">
-                    <button type="button" className="btn btn-primary" disabled={saving} onClick={() => fileInputRef.current?.click()}>Изменить фото</button>
-                    {profile.avatarUrl ? <button type="button" className="btn" disabled={saving} onClick={() => void handleDeleteAvatar()}>Удалить</button> : null}
+                    <button type="button" className="btn btn-primary" disabled={saving} aria-expanded={avatarPickerOpen} onClick={() => setAvatarPickerOpen(v => !v)}><FiCamera size={14}/> Изменить фото</button>
+                    {profile.avatarUrl ? <button type="button" className="profile-avatar-remove" disabled={saving} onClick={() => void handleDeleteAvatar()}>Удалить фото</button> : null}
                   </div>
-                  <small>JPG, PNG или WEBP, до 5 МБ</small>
+                  {avatarPickerOpen && <div className="profile-avatar-picker"><small>JPG, PNG или WEBP, до 5 МБ</small><button type="button" className="btn" disabled={saving} onClick={() => fileInputRef.current?.click()}>Выбрать файл</button></div>}
                 </div>
-              </section>
-
-              <section className="profile-stat-grid">
-                <button type="button" className="profile-stat-card" onClick={() => setSection("orders")}>
-                  <span>Активные заказы</span>
-                  <strong>{activeOrders}</strong>
-                  <small>Перейти к заказам →</small>
-                </button>
-                <button type="button" className="profile-stat-card" onClick={() => setSection("orders")}>
-                  <span>Выполнено</span>
-                  <strong>{completedOrders}</strong>
-                  <small>История заказов →</small>
-                </button>
-                <button type="button" className="profile-stat-card" onClick={() => setSection("favorites")}>
-                  <span>В избранном</span>
+                <div className="profile-identity">
+                  <div className="profile-identity-title"><h2>{getDisplayName(profile)}</h2></div>
+                  <div className="profile-verifications">
+                    <span className={`verification-chip ${profile.status === "ACTIVE" ? "is-ok" : ""}`}><FiUser size={14}/>{profile.status === "ACTIVE" ? "Активный аккаунт" : profile.status || "Аккаунт"}</span>
+                  </div>
+                  <dl className="profile-identity-details">
+                    <div><FiMapPin size={16}/><div><dt>Город</dt><dd>{profile.location || "Не указан"}</dd></div></div>
+                    <div><FiCalendar size={16}/><div><dt>Дата регистрации</dt><dd>{formatDate(profile.createdAt)}</dd></div></div>
+                  </dl>
+                </div>
+                <button type="button" className="profile-hero-favorites" onClick={() => setSection("favorites")}>
+                  <span><FiHeart size={20}/> Избранное</span>
                   <strong>{favorites.length}</strong>
-                  <small>Сохранённые места →</small>
+                  <small>Места и услуги <FiChevronRight size={14}/></small>
                 </button>
               </section>
 
@@ -532,10 +589,24 @@ export function ProfilePage() {
                   <button type="button" className="profile-text-button" onClick={() => setSection("security")}>Управлять</button>
                 </div>
                 <div className="profile-info-grid">
-                  <div className="profile-info-item"><span>Email</span><strong>{profile.email}</strong><small>{profile.emailVerified ? "Подтверждён" : "Требуется подтверждение"}</small></div>
-                  <div className="profile-info-item"><span>Телефон</span><strong>{profile.phoneNumber || "Не указан"}</strong><small>{profile.phoneNumber ? (profile.phoneVerified ? "Подтверждён" : "Не подтверждён") : "Добавьте номер"}</small></div>
-                  <div className="profile-info-item"><span>Местоположение</span><strong>{profile.location || "Не указано"}</strong><small>Можно изменить в личных данных</small></div>
-                  <div className="profile-info-item"><span>Дата регистрации</span><strong>{formatDate(profile.createdAt)}</strong><small>Tripzon</small></div>
+                  <div className="profile-info-item">
+                    <span>Email</span>
+                    <strong>{profile.email}</strong>
+                    <span className={`profile-contact-status ${profile.emailVerified ? "is-verified" : "is-unverified"}`}>
+                      {profile.emailVerified ? <FiCheck size={15}/> : <FiAlertCircle size={15}/>}
+                      {profile.emailVerified ? "Email подтверждён" : "Email не подтверждён"}
+                    </span>
+                    {!profile.emailVerified && <button type="button" className="btn profile-contact-action" onClick={() => openContactVerification("verify-email")}>Подтвердить email</button>}
+                  </div>
+                  <div className="profile-info-item">
+                    <span>Телефон</span>
+                    <strong>{profile.phoneNumber || "Не указан"}</strong>
+                    <span className={`profile-contact-status ${profile.phoneNumber && profile.phoneVerified ? "is-verified" : "is-unverified"}`}>
+                      {profile.phoneNumber && profile.phoneVerified ? <FiCheck size={15}/> : <FiAlertCircle size={15}/>}
+                      {profile.phoneNumber ? (profile.phoneVerified ? "Телефон подтверждён" : "Телефон не подтверждён") : "Добавьте номер телефона"}
+                    </span>
+                    {(!profile.phoneNumber || !profile.phoneVerified) && <><button type="button" className="btn profile-contact-action" disabled={smsAvailable !== true} onClick={() => openContactVerification(profile.phoneNumber ? "verify-phone" : "phone")}>{profile.phoneNumber ? "Подтвердить телефон" : "Добавить номер"}</button>{smsAvailable !== true && <small className="profile-sms-hint">{smsAvailable === null ? "Проверяем доступность SMS…" : "SMS-подтверждение пока недоступно."}</small>}</>}
+                  </div>
                 </div>
               </section>
             </div>
@@ -558,9 +629,9 @@ export function ProfilePage() {
                   <label><span>Отчество</span><input value={profileForm.middleName} onChange={(e) => setProfileForm({ ...profileForm, middleName: e.target.value })} /></label>
                   <label><span>Пол</span><select value={profileForm.gender} onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}><option value="MALE">Мужской</option><option value="FEMALE">Женский</option></select></label>
                   <label><span>Дата рождения</span><input type="date" value={profileForm.birthDate} onChange={(e) => setProfileForm({ ...profileForm, birthDate: e.target.value })} /></label>
-                  <label><span>Местоположение</span><input value={profileForm.location} onChange={(e) => setProfileForm({ ...profileForm, location: e.target.value })} placeholder="Например, Москва" /></label>
+                  <label><span>Город</span><input value={profileForm.location} onChange={(e) => setProfileForm({ ...profileForm, location: e.target.value })} placeholder="Например, Москва" /></label>
                   <label><span>Язык</span><select value={profileForm.locale} onChange={(e) => setProfileForm({ ...profileForm, locale: e.target.value })}><option value="ru-RU">Русский</option><option value="en-US">English</option></select></label>
-                  <label><span>Логин</span><input value={profile.login} disabled /><small>Логин нельзя изменить в профиле</small></label>
+                  
                 </div>
                 <div className="profile-form-footer">
                   <span>Возраст: {profile.age || "—"}</span>
@@ -573,15 +644,18 @@ export function ProfilePage() {
           {section === "orders" ? (
             <section className="profile-panel">
               <div className="profile-panel-heading profile-panel-heading-row">
-                <div><span className="profile-section-kicker">История</span><h2>Мои заказы</h2><p>Все покупки и оплаченные услуги Tripzon.</p></div>
-                <span className="profile-total-label">Всего: {orders.length+instructorBookings.length}</span>
+                <div><span className="profile-section-kicker">История</span><h2>Мои заказы</h2><p>Все заявки, бронирования и покупки Tripzon.</p></div>
+                <span className="profile-total-label">Всего: {orderPage.counts.ALL || 0}</span>
               </div>
 
-              {instructorBookings.length > 0 && <div className="order-list instructor-order-list">
-                {instructorBookings.map(b => <article id={`booking-${b.id}`} className="order-card instructor-order-card" key={`instructor-${b.id}`}>
+              <BookingFilters value={orderFilter} onChange={value => { setOrderFilter(value); setOrderPage(0); }}/>
+              {history.error && <p className="im-error" role="alert">{history.error}</p>}
+              {history.loading ? <p>Загрузка заказов…</p> : !orderPage.items.length ? <div className="profile-empty"><h3>Заказов по этому фильтру нет</h3><Link to="/services" className="btn">Перейти в каталог</Link></div> : <div className="order-list">
+                {orderPage.items.map(item => {
+                  if (item.kind === "booking") { const b = item.booking; return <article id={`booking-${b.id}`} className={`order-card instructor-order-card tz-booking-${b.status.toLowerCase()}`} key={`instructor-${b.id}`}>
                   <div className="order-card-top">
                     <div><h3 className="instructor-order-title">Занятие с инструктором #{b.id}</h3><b>{b.serviceName}</b><p>{bookingTime(b.startAt)} — {bookingTime(b.endAt)}</p></div>
-                    <div className="order-statuses"><span className={`status-badge booking-status-${b.status.toLowerCase()}`}>{bookingStatusLabel(b.status)}</span><span className="payment-badge">{paymentStatusLabel(b.paymentStatus)}</span></div>
+                    <div className="order-statuses"><span className={`status-badge booking-status-${b.status.toLowerCase()}`}>{bookingStatusLabel(b.status)}</span><span className="payment-badge">{paymentStatusLabel(b.paymentStatus)}</span></div>{b.cancellationReason && <p className="help">Причина отмены: {b.cancellationReason}</p>}
                   </div>
                   <div className="order-card-details">
                     <div><span>Участников</span><strong>{b.participantsCount}</strong></div>
@@ -592,26 +666,10 @@ export function ProfilePage() {
                     {b.status === "PENDING_PAYMENT" && <Link className="btn btn-primary" to={`/instructor-bookings/${b.id}/payment`}>Оплатить бронь</Link>}
                     {b.status === "PENDING_INSTRUCTOR" && <span>Ожидается ответ инструктора</span>}
                     {b.conversationId && <Link className="btn" to={`/chat/${b.conversationId}`}>История переписки</Link>}
-                    <BookingCompletionActions booking={b} role="customer" onUpdate={next => setInstructorBookings(old => old.map(item => item.id === next.id ? next : item))}/>
+                    <BookingCompletionActions booking={b} role="customer" onUpdate={() => void history.refresh()}/>
                   </div>
-                </article>)}
-              </div>}
-
-
-              <div className="profile-filter-row">
-                {(["ALL", "PENDING", "PROCESSING", "COMPLETED", "CANCELLED"] as const).map((status) => (
-                  <button key={status} type="button" className={orderFilter === status ? "profile-filter is-active" : "profile-filter"} onClick={() => setOrderFilter(status)}>
-                    {status === "ALL" ? "Все" : orderStatusLabels[status]}
-                  </button>
-                ))}
-              </div>
-
-              {filteredOrders.length === 0 ? (
-                <div className="profile-empty"><div className="profile-empty-icon">▣</div><h3>Заказов пока нет</h3><p>Когда вы оформите услугу через Tripzon, она появится здесь.</p><Link to="/services" className="btn btn-primary">Перейти в каталог</Link></div>
-              ) : (
-                <div className="order-list">
-                  {filteredOrders.map((order) => (
-                    <article className="order-card" key={order.id}>
+                </article>; }
+                  const order = item.order; return <article className="order-card" key={`order-${order.id}`}>
                       <div className="order-card-top">
                         <div><span className="order-number">Заказ {order.orderNumber}</span><h3>{order.title}</h3><p>{formatDateTime(order.createdAt)}</p></div>
                         <div className="order-statuses"><span className={`status-badge status-${order.status.toLowerCase()}`}>{orderStatusLabels[order.status] ?? order.status}</span><span className={`payment-badge payment-${order.paymentStatus.toLowerCase()}`}>{paymentStatusLabels[order.paymentStatus] ?? order.paymentStatus}</span></div>
@@ -622,10 +680,10 @@ export function ProfilePage() {
                         <div><span>Итого</span><strong>{formatMoney(order.totalAmount, order.currency)}</strong></div>
                       </div>
                       {order.comment ? <p className="order-comment">{order.comment}</p> : null}
-                    </article>
-                  ))}
-                </div>
-              )}
+                    </article>;
+                })}
+              </div>}
+              <Pagination current={orderPage.page} total={orderPage.totalPages} setPage={setOrderPage}/>
             </section>
           ) : null}
 
@@ -661,42 +719,64 @@ export function ProfilePage() {
             </section>
           ) : null}
 
+          {section === "settings" && <section className="profile-panel tz-settings-panel">
+            <div className="profile-panel-heading"><div><h2>Настройки</h2><p>Управляйте уведомлениями и возможностями вашего аккаунта.</p></div></div>
+            <button type="button" className="tz-settings-row" onClick={() => setSection("notifications")}><FiBell size={22}/><span><b>Уведомления</b><small>Выберите, какие события получать на почту.</small></span><FiChevronRight/></button>
+            <label className="tz-settings-row">{soundEnabled ? <FiVolume2 size={22}/> : <FiVolumeX size={22}/>}<span><b>Звуковые уведомления</b><small>{soundEnabled ? "Звук включён" : "Звук отключён"}</small></span><input type="checkbox" role="switch" aria-label="Звуковые уведомления" checked={soundEnabled} onChange={toggleSound}/></label>
+            <button type="button" className="tz-settings-row" onClick={() => setSection("instructor")}><FiBriefcase size={22}/><span><b>Партнёрство с Tripzon</b><small>Подключайте профессиональные кабинеты и предлагайте услуги.</small></span><FiChevronRight/></button>
+            <Link className="tz-settings-row" to="/support"><FiHelpCircle size={22}/><span><b>Поддержка Tripzon</b><small>Помощь и обратная связь.</small></span><FiChevronRight/></Link>
+          </section>}
           {section === "instructor" ? (
             <section className="card profile-card">
-              <h2>{profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Кабинет инструктора" : "Стать инструктором"}</h2>
+              <button type="button" className="btn tz-settings-back" onClick={() => setSection("settings")}>← Настройки</button><h2>Партнёрство с Tripzon</h2><p>Предоставляйте свои услуги, находите новых клиентов и развивайте своё дело вместе с Tripzon.</p><div className="tz-connect-card"><h3>Инструктор</h3>
               <p className="help">{instructorStatus === "PENDING_VERIFICATION" ? "Заявка отправлена и ожидает проверки администратора." : instructorStatus === "REJECTED" ? "Заявка отклонена. Откройте её, чтобы увидеть причину, исправить данные и отправить повторно." : profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Профиль подтверждён. Здесь доступны услуги, расписание и работа с бронированиями." : "Заполните профиль и данные для проверки. Кабинет инструктора появится только после подтверждения администратором."}</p>
-              <Link className="btn btn-primary" to="/instructor-account">{profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Открыть кабинет инструктора" : instructorStatus ? "Открыть заявку" : "Подать заявку"}</Link>
+              <Link className="btn btn-primary" to="/instructor-account">{profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Открыть кабинет инструктора" : instructorStatus ? "Открыть заявку" : "Подать заявку"}</Link></div><div className="tz-connect-card"><h3>Владелец жилья</h3><p>Размещение жилья и управление бронированиями. Подключение кабинета пока недоступно.</p></div><div className="tz-connect-card"><h3>Прокат снаряжения</h3><p>Размещение предложений по прокату и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Экскурсии и активности</h3><p>Публикация программ и управление заявками участников. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Трансфер</h3><p>Предложения перевозок и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Заведения питания</h3><p>Размещение кафе и ресторанов, описание услуг для гостей. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Организатор мероприятий</h3><p>Публикация мероприятий и работа с участниками. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Нужна помощь?</h3><p>Уточните условия подключения в службе поддержки Tripzon.</p><Link className="btn" to="/support">Обратиться в поддержку</Link></div>
             </section>
           ) : null}
 
+          {section === "notifications" && <div className="profile-section-stack"><button type="button" className="btn tz-settings-back" onClick={() => setSection("settings")}>← Настройки</button><NotificationSettingsPanel/></div>}
           {section === "security" ? (
             <div className="profile-section-stack">
               <section className="profile-panel">
                 <div className="profile-panel-heading"><div><span className="profile-section-kicker">Контакты</span><h2>Email</h2><p>Текущий адрес: <strong>{profile.email}</strong></p></div><span className={profile.emailVerified ? "verification-chip is-ok" : "verification-chip"}>{profile.emailVerified ? "Подтверждён" : "Не подтверждён"}</span></div>
-                {emailStep === "request" ? (
-                  <form className="security-form" onSubmit={handleEmailRequest}><label><span>Новый email</span><input type="email" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="name@example.com" /></label><label><span>Текущий пароль</span><input type="password" required value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)} autoComplete="current-password" /></label><button className="btn btn-primary" disabled={saving}>Отправить код</button></form>
+                {securityAction === "verify-email" ? (
+                  <div className="profile-contact-verification">
+                    <p className="security-hint">Подтвердите текущий адрес <strong>{profile.email}</strong>. Менять его не требуется.</p>
+                    {emailStep === "confirm" && <form className="security-form" onSubmit={handleCurrentEmailConfirm}><label><span>Код подтверждения</span><input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required value={emailCode} onChange={e => setEmailCode(e.target.value.replace(/\D/g, ""))} placeholder="000000"/></label><div className="security-actions"><button className="btn btn-primary" disabled={saving || emailCode.length !== 6}>Подтвердить email</button></div></form>}
+                    <div className="security-actions"><button type="button" className="btn" disabled={saving} onClick={() => void handleCurrentEmailRequest()}>{emailStep === "confirm" ? "Отправить код повторно" : "Отправить код"}</button><button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction(null)}>Отмена</button></div>
+                  </div>
+                ) : securityAction !== "email" ? <div className="security-actions">{!profile.emailVerified && <button type="button" className="btn btn-primary" disabled={saving} onClick={() => selectSecurityAction("verify-email")}>Подтвердить email</button>}<button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction("email")}>Изменить email</button></div> : emailStep === "request" ? (
+                  <form className="security-form" name="change-account-email" autoComplete="off" onSubmit={handleEmailRequest}>
+                    <label><span>Новый email</span><input name="replacement-email" type="email" autoComplete="off" required value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="name@example.com" /></label>
+                    <label><span>Текущий пароль</span><input name="email-change-current-password" type="password" required value={emailPassword} onChange={(e) => setEmailPassword(e.target.value)} autoComplete="current-password" /></label>
+                    <div className="security-actions"><button className="btn btn-primary" disabled={saving}>Отправить код</button><button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction(null)}>Отмена</button></div>
+                  </form>
                 ) : (
-                  <form className="security-form" onSubmit={handleEmailConfirm}><p className="security-hint">Введите 6-значный код, отправленный на <strong>{newEmail}</strong>.</p><label><span>Код подтверждения</span><input inputMode="numeric" maxLength={6} required value={emailCode} onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ""))} placeholder="000000" /></label><div className="security-actions"><button className="btn btn-primary" disabled={saving}>Подтвердить email</button><button type="button" className="btn" onClick={() => setEmailStep("request")}>Назад</button></div></form>
+                  <form className="security-form" autoComplete="off" onSubmit={handleEmailConfirm}><p className="security-hint">Введите 6-значный код, отправленный на <strong>{newEmail}</strong>.</p><label><span>Код подтверждения</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={emailCode} onChange={(e) => setEmailCode(e.target.value.replace(/\D/g, ""))} placeholder="000000" /></label><div className="security-actions"><button className="btn btn-primary" disabled={saving}>Подтвердить email</button><button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction(null)}>Отмена</button></div></form>
                 )}
               </section>
-
               <section className="profile-panel">
                 <div className="profile-panel-heading"><div><span className="profile-section-kicker">Контакты</span><h2>Телефон</h2><p>Текущий номер: <strong>{profile.phoneNumber || "не указан"}</strong></p></div><span className={profile.phoneVerified ? "verification-chip is-ok" : "verification-chip"}>{profile.phoneVerified ? "Подтверждён" : "Не подтверждён"}</span></div>
-                {phoneStep === "request" ? (
-                  <form className="security-form" onSubmit={handlePhoneRequest}><label><span>Новый номер</span><input required value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="+79281234567" /></label><label><span>Текущий пароль</span><input type="password" required value={phonePassword} onChange={(e) => setPhonePassword(e.target.value)} autoComplete="current-password" /></label><button className="btn btn-primary" disabled={saving}>Отправить код</button></form>
+                {smsAvailable !== true ? <p className="security-hint">{smsAvailable === null ? "Проверяем доступность SMS…" : "SMS-подтверждение и изменение номера пока недоступны. Обратитесь в поддержку Tripzon."}</p> : securityAction !== "phone" && securityAction !== "verify-phone" ? <div className="security-actions">{profile.phoneNumber && !profile.phoneVerified && <button type="button" className="btn btn-primary" disabled={saving} onClick={() => selectSecurityAction("verify-phone")}>Подтвердить телефон</button>}<button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction("phone")}>{profile.phoneNumber ? "Изменить номер" : "Добавить номер"}</button></div> : phoneStep === "request" ? (
+                  <form className="security-form" name="change-account-phone" autoComplete="off" onSubmit={handlePhoneRequest}>
+                    <label><span>{securityAction === "verify-phone" ? "Текущий номер" : "Новый номер"}</span><input name="replacement-phone" type="tel" autoComplete="off" required readOnly={securityAction === "verify-phone"} value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="+79281234567" /></label>
+                    <label><span>Текущий пароль</span><input name="phone-change-current-password" type="password" required value={phonePassword} onChange={(e) => setPhonePassword(e.target.value)} autoComplete="current-password" /></label>
+                    <div className="security-actions"><button className="btn btn-primary" disabled={saving}>Отправить код</button><button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction(null)}>Отмена</button></div>
+                  </form>
                 ) : (
-                  <form className="security-form" onSubmit={handlePhoneConfirm}><p className="security-hint">Введите код подтверждения для номера <strong>{newPhone}</strong>.</p><label><span>Код подтверждения</span><input inputMode="numeric" maxLength={6} required value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, ""))} placeholder="000000" /></label><div className="security-actions"><button className="btn btn-primary" disabled={saving}>Подтвердить номер</button><button type="button" className="btn" onClick={() => setPhoneStep("request")}>Назад</button></div></form>
+                  <form className="security-form" autoComplete="off" onSubmit={handlePhoneConfirm}><p className="security-hint">Введите код подтверждения для номера <strong>{newPhone}</strong>.</p><label><span>Код подтверждения</span><input inputMode="numeric" autoComplete="one-time-code" maxLength={6} required value={phoneCode} onChange={(e) => setPhoneCode(e.target.value.replace(/\D/g, ""))} placeholder="000000" /></label><div className="security-actions"><button className="btn btn-primary" disabled={saving || phoneCode.length !== 6}>Подтвердить номер</button><button type="button" className="btn" disabled={saving} onClick={() => { setPhoneStep("request"); setPhoneCode(""); setNotice(null); setError(null); }}>Запросить новый код</button><button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction(null)}>Отмена</button></div></form>
                 )}
               </section>
-
               <section className="profile-panel">
                 <div className="profile-panel-heading"><div><span className="profile-section-kicker">Безопасность</span><h2>Изменить пароль</h2><p>Используйте пароль не короче 8 символов, содержащий буквы и цифры.</p></div></div>
-                <form className="security-form security-form-password" onSubmit={handlePasswordChange}>
-                  <label><span>Текущий пароль</span><input type="password" required value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" /></label>
-                  <label><span>Новый пароль</span><input type="password" minLength={8} required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" /></label>
-                  <label><span>Повторите новый пароль</span><input type="password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" /></label>
-                  <button className="btn btn-primary" disabled={saving}>Изменить пароль</button>
-                </form>
+                {securityAction !== "password" ? <button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction("password")}>Изменить пароль</button> : (
+                  <form className="security-form security-form-password" name="change-account-password" onSubmit={handlePasswordChange}>
+                    <label><span>Текущий пароль</span><input name="password-change-current" type="password" required value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} autoComplete="current-password" /></label>
+                    <label><span>Новый пароль</span><input name="password-change-new" type="password" minLength={8} required value={newPassword} onChange={(e) => setNewPassword(e.target.value)} autoComplete="new-password" /></label>
+                    <label><span>Повторите новый пароль</span><input name="password-change-confirm" type="password" minLength={8} required value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" /></label>
+                    <div className="security-actions"><button className="btn btn-primary" disabled={saving}>Изменить пароль</button><button type="button" className="btn" disabled={saving} onClick={() => selectSecurityAction(null)}>Отмена</button></div>
+                  </form>
+                )}
               </section>
             </div>
           ) : null}

@@ -1,0 +1,27 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getHistory, type HistoryPage } from "../api/historyApi";
+
+const empty: HistoryPage = { items: [], page: 0, totalPages: 0, totalElements: 0, counts: {} };
+export function useHistoryPage(instructor: boolean, enabled: boolean, filter: string, requestedPage: number, target?: number) {
+    const [data, setData] = useState(empty);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
+    const version = useRef(0);
+    const refresh = useCallback(async () => {
+        if (!enabled) return;
+        const request = ++version.current;
+        try {
+            const result = await getHistory(instructor, filter, requestedPage, target);
+            if (version.current === request) { setData(result); setError(""); }
+        } catch (e) { if (version.current === request) setError(e instanceof Error ? e.message : "Не удалось загрузить заказы"); }
+        finally { if (version.current === request) setLoading(false); }
+    }, [instructor, enabled, filter, requestedPage, target]);
+    useEffect(() => {
+        if (!enabled) return;
+        setLoading(true);
+        void refresh();
+        const timer = window.setInterval(refresh, 15000);
+        return () => { version.current++; window.clearInterval(timer); };
+    }, [enabled, refresh]);
+    return { data, loading, error, refresh };
+}

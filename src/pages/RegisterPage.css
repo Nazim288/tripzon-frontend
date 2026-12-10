@@ -1,0 +1,39 @@
+.register-shell { display: grid; grid-template-columns: minmax(240px, .75fr) minmax(0, 1.65fr); max-width: 1030px; margin: 12px auto 28px; border-radius: 26px; overflow: hidden; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); }
+.register-intro { display: flex; flex-direction: column; padding: 38px 30px; color: #fff; background: linear-gradient(155deg, #173e33, #315c4d 72%, #426959); }
+.register-brand { font-size: 15px; font-weight: 800; letter-spacing: .22em; }
+.register-intro h1 { font-size: clamp(29px, 3.2vw, 42px); line-height: 1.12; letter-spacing: -.035em; margin: 50px 0 16px; }
+.register-intro p { color: #e0ebe5; line-height: 1.6; margin: 0; }
+.register-benefits { display: grid; gap: 18px; margin: 36px 0; }
+.register-benefits span { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.register-benefits svg { flex: 0 0 19px; color: #b6dcc9; }
+.register-intro .register-intro-bottom { margin-top: auto; font-size: 14px; }
+.register-intro a { color: white; text-decoration: underline; font-weight: 600; }
+.register-panel { padding: clamp(22px, 4vw, 44px); min-width: 0; }
+.register-heading > span { font-size: 11px; font-weight: 800; letter-spacing: .15em; color: var(--accent); }
+.register-heading h2 { margin: 8px 0; font-size: 32px; letter-spacing: -.035em; }
+.register-heading p, .register-footer { font-size: 14px; color: var(--muted); line-height: 1.5; }
+.register-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.register-grid h3 { font-size: 16px; margin: 12px 0 0; padding-top: 16px; border-top: 1px solid var(--border); }
+.register-wide { grid-column: 1 / -1; }
+.register-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.register-field label { font-size: 13px; font-weight: 650; color: var(--text); }
+.register-field input, .register-field select { display: block; width: 100%; min-width: 0; min-height: 46px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); padding: 10px 12px; font: inherit; font-size: 14px; box-shadow: none; }
+.register-field input:focus, .register-field select:focus, .register-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.register-field [aria-invalid="true"] { border-color: #b42318; background: #fff9f8; }
+.register-hint { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.register-error { color: #b42318; font-size: 12px; line-height: 1.45; }
+.register-date { display: grid; grid-template-columns: .8fr 1.35fr 1fr; gap: 8px; }
+.register-phone { display: flex; align-items: stretch; }
+.register-phone span { display: flex; align-items: center; padding: 0 13px; background: var(--surface-soft); border: 1px solid var(--border); border-right: 0; border-radius: 10px 0 0 10px; color: var(--text); font-weight: 600; white-space: nowrap; }
+.register-phone input { border-radius: 0 10px 10px 0; }
+.register-password { position: relative; }
+.register-password input { padding-right: 45px; }
+.register-eye { position: absolute; right: 3px; top: 3px; width: 40px; height: 40px; display: grid; place-items: center; background: transparent; border: 0; border-radius: 8px; color: var(--muted); font-size: 19px; cursor: pointer; }
+.register-submit { width: 100%; min-height: 48px; margin-top: 24px; font-weight: 700; }
+.register-footer { text-align: center; margin: 18px 0 0; }
+.register-footer a { color: var(--accent); font-weight: 650; }
+.register-global-error { padding: 12px; border-radius: 8px; background: #fff1ef; color: #b42318; font-size: 14px; }
+@media (max-width: 760px) { .register-shell { grid-template-columns: minmax(0, 1fr); margin: 0 auto 20px; } .register-intro { padding: 25px; } .register-intro h1 { margin: 14px 0 8px; font-size: 28px; } .register-benefits, .register-intro .register-intro-bottom { display: none; } }
+@media (max-width: 480px) { .register-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; } .register-panel { padding: 20px 16px; } .register-date { gap: 5px; } .register-date select { padding: 8px 5px; } }
+
+.register-password .input { min-height: 46px; padding-right: 45px; }

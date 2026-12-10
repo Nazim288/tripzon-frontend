@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { FiEye, FiEyeOff } from "react-icons/fi";
+import "./RegisterPage.css";
 import {
   Link,
   useLocation,
@@ -9,8 +11,9 @@ import { authApi } from "../api/authApi";
 import { useAuth } from "../auth/AuthProvider";
 
 export function LoginPage() {
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -33,7 +36,7 @@ export function LoginPage() {
     setLoading(true);
 
     try {
-      const data = await authApi.login({ username, password });
+      const data = await authApi.login({ email: email.trim(), password });
       const token = data.token ?? data.accessToken ?? data.jwt;
 
       if (!token) {
@@ -61,26 +64,23 @@ export function LoginPage() {
 
       <form onSubmit={handleSubmit} style={{ marginTop: 14 }}>
         <div className="field">
-          <label>Логин или email</label>
+          <label>Email</label>
           <input
             className="input"
-            value={username}
-            onChange={(event) => setUsername(event.target.value)}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            type="email"
             autoComplete="username"
             required
           />
         </div>
 
         <div className="field">
-          <label>Пароль</label>
-          <input
-            className="input"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            autoComplete="current-password"
-            required
-          />
+          <label htmlFor="login-password">Пароль</label>
+          <div className="register-password">
+            <input id="login-password" className="input" type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="current-password" required />
+            <button type="button" className="register-eye" onClick={() => setShowPassword(value => !value)} aria-label={showPassword ? "Скрыть пароль" : "Показать пароль"} aria-pressed={showPassword}>{showPassword ? <FiEyeOff /> : <FiEye />}</button>
+          </div>
         </div>
 
         <button
@@ -100,6 +100,7 @@ export function LoginPage() {
       ) : null}
 
       <p className="help" style={{ marginTop: 14 }}>
+        Не подтвердили почту? <Link to={`/confirm-email?email=${encodeURIComponent(email.trim())}`}>Подтвердить email</Link><br/>
         Нет аккаунта?{" "}
         <Link
           to={

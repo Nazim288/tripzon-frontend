@@ -1,50 +1,89 @@
-import { type FormEvent, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
-import { instructorApi } from "../../api/instructorMarketplaceApi";
-import { chatApi, type Message } from "../../api/chatApi";
+import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { BookingReschedulePanel } from "../../components/BookingReschedulePanel";
+import { workflowApi } from "../../api/workflowApi";
+import { chatApi, type Message, type Conversation } from "../../api/chatApi";
 import { CHAT_MESSAGE_EVENT, useChatRealtime } from "../../api/chatRealtime";
 import "./Chat.css";
 
 export function ChatPage() {
     const { id } = useParams();
-    const cid = Number(id);
+    return <ChatConversation key={id} cid={Number(id)}/>;
+}
+function mergeMessages(old: Message[], incoming: Message[]) {
+    const byId = new Map(old.map(m => [m.id, m]));
+    incoming.forEach(m => byId.set(m.id, m));
+    return Array.from(byId.values()).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
+}
+function ChatConversation({cid}: {cid:number}) {
+    const navigate = useNavigate();
     const [messages, setMessages] = useState<Message[]>([]);
+    const messageBox = useRef<HTMLDivElement>(null);
+    const scrollMode = useRef<"bottom" | {height:number;top:number} | null>(null);
+    useLayoutEffect(() => {
+        const box = messageBox.current, mode = scrollMode.current;
+        if (box && mode) { box.scrollTop = mode === "bottom" ? box.scrollHeight : mode.top + box.scrollHeight - mode.height; scrollMode.current = null; }
+    }, [messages]);
+    const [hasOlder, setHasOlder] = useState(false);
+    const [loadingOlder, setLoadingOlder] = useState(false);
     const [text, setText] = useState("");
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
-    const { conversations, refresh } = useChatRealtime();
-    const conversation = conversations.find(c => c.id === cid);
+    const { refresh } = useChatRealtime();
+    const [conversation,setConversation] = useState<Conversation>();
     const system = Boolean(conversation?.systemChannel || conversation?.contextType === "SYSTEM");
-    const [customerBooking, setCustomerBooking] = useState(false);
+    const [customerBooking, setCustomerBooking] = useState<boolean>();
     useEffect(() => {
         let active = true;
-        setCustomerBooking(false);
+        setCustomerBooking(undefined);
         if (conversation?.contextType === "INSTRUCTOR_REQUEST" && conversation.contextId) {
-            instructorApi.myBookings().then(list => { if (active) setCustomerBooking(list.some(b => b.id === conversation.contextId)); }).catch(() => undefined);
+            workflowApi.reschedule(conversation.contextId).then(value => { if (active) setCustomerBooking(value.customer); }).catch(() => undefined);
         }
         return () => { active = false; };
     }, [conversation?.contextId, conversation?.contextType]);
     useEffect(() => {
+        let active = true;
+        setMessages([]); setHasOlder(false); setError("");
         async function load() {
             try {
-                const result = await chatApi.messages(cid);
-                setMessages([...result.content].reverse());
+                const [result, info] = await Promise.all([chatApi.messages(cid), chatApi.conversation(cid)]);
+                if (!active) return;
+                if (info.id !== cid) { navigate(`/chat/${info.id}`, { replace: true }); return; }
+                setConversation(info);
+                scrollMode.current = "bottom";
+                setMessages(old => mergeMessages(old, result.content));
+                setHasOlder(!result.last);
                 await chatApi.read(cid);
                 await refresh();
             } catch (e) {
-                setError(e instanceof Error ? e.message : "Не удалось загрузить сообщения");
+                if (active) setError(e instanceof Error ? e.message : "Не удалось загрузить сообщения");
             }
         }
         void load();
         const onMessage = (e: Event) => {
             const message = (e as CustomEvent<Message>).detail;
             if (message?.conversationId !== cid) return;
-            setMessages(old => old.some(v => v.id === message.id) ? old : [...old, message]);
-            void chatApi.read(cid).then(refresh);
+            const box = messageBox.current;
+            if (box && box.scrollHeight - box.scrollTop - box.clientHeight < 100) scrollMode.current = "bottom";
+            setMessages(old => mergeMessages(old, [message]));
+            void chatApi.read(cid).then(refresh).catch(() => undefined);
         };
         window.addEventListener(CHAT_MESSAGE_EVENT, onMessage);
-        return () => window.removeEventListener(CHAT_MESSAGE_EVENT, onMessage);
-    }, [cid]);
+        return () => { active = false; window.removeEventListener(CHAT_MESSAGE_EVENT, onMessage); };
+    }, [cid, navigate]);
+
+    async function loadOlder() {
+        if (!messages.length || loadingOlder || !hasOlder) return;
+        setLoadingOlder(true);
+        try {
+            const result = await chatApi.messages(cid, messages[0].id);
+            const box = messageBox.current;
+            if (box) scrollMode.current = {height: box.scrollHeight, top: box.scrollTop};
+            setMessages(old => mergeMessages(old, result.content));
+            setHasOlder(!result.last);
+        } catch (e) { setError(e instanceof Error ? e.message : "Не удалось загрузить историю"); }
+        finally { setLoadingOlder(false); }
+    }
 
     async function send(e: FormEvent) {
         e.preventDefault();
@@ -52,7 +91,8 @@ export function ChatPage() {
         setBusy(true);
         try {
             const message = await chatApi.send(cid, text.trim());
-            setMessages(old => old.some(v => v.id === message.id) ? old : [...old, message]);
+            scrollMode.current = "bottom";
+            setMessages(old => mergeMessages(old, [message]));
             setText("");
             setError("");
             await refresh();
@@ -67,12 +107,13 @@ export function ChatPage() {
         <Link className="btn" to="/chats">← Все сообщения</Link>
         <section className="card chat-window">
             <header><b>{system ? conversation?.title || "Системные уведомления" : "Чат по бронированию"}</b></header>
+            {conversation?.contextType === "INSTRUCTOR_REQUEST" && conversation.contextId && <BookingReschedulePanel key={conversation.contextId} id={conversation.contextId}/>}
             {error && <div className="im-error">{error}</div>}
-            <div className="chat-messages">{messages.map(m => {
-                const bookingId = m.bookingId ?? m.content.match(/(?:заявк\S*|бронировани\S*)\s*№?\s*#?\s*(\d+)/i)?.[1];
+            <div className="chat-messages" ref={messageBox}>{hasOlder && <button type="button" className="btn" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "Загрузка…" : "Показать предыдущие 20 сообщений"}</button>}{messages.map(m => {
+                const bookingId = m.bookingId ?? m.content.match(/(?:заявк\S*|бронировани\S*|заняти\S*)\s*№?\s*#?\s*(\d+)/i)?.[1];
                 return <div key={m.id} className={`chat-message ${m.type !== "TEXT" ? "system" : ""}`}>
-                    <b>{m.senderLogin || "Tripzon"}</b><p>{m.content}</p>
-                    {m.actionUrl && m.actionUrl.startsWith("/") && !m.actionUrl.startsWith("//") && (!m.actionUrl.endsWith("/payment") || system || customerBooking) ? <Link to={m.actionUrl}>{m.actionUrl.endsWith("/payment") ? "Перейти к оплате брони" : "Перейти к заявке"}</Link> : conversation?.systemChannel === "INSTRUCTOR_REQUESTS" && bookingId ? <Link to={`/instructor-account?tab=bookings#booking-${bookingId}`}>Перейти к заявке</Link> : null}
+                    <b>{m.senderName || "Tripzon"}</b><p>{m.content}</p>
+                    {m.actionUrl && m.actionUrl.startsWith("/") && !m.actionUrl.startsWith("//") && (!m.actionUrl.endsWith("/payment") || system || customerBooking) ? <Link to={m.actionUrl}>{m.actionUrl.endsWith("/payment") ? "Перейти к оплате брони" : m.actionUrl.includes("tab=services") ? "Добавить услуги" : ["/support", "/admin/support"].includes(m.actionUrl) ? "Перейти в поддержку" : "Перейти к заявке"}</Link> : conversation?.contextType === "INSTRUCTOR_REQUEST" && conversation.contextId && m.type !== "TEXT" && customerBooking !== undefined && bookingId && Number(bookingId) === conversation.contextId ? <Link to={customerBooking ? `/profile?tab=orders#booking-${bookingId}` : `/instructor-account?tab=bookings#booking-${bookingId}`}>Перейти к заявке</Link> : conversation?.systemChannel === "INSTRUCTOR_REQUESTS" && bookingId ? <Link to={`/instructor-account?tab=bookings#booking-${bookingId}`}>Перейти к заявке</Link> : null}
                     <small>{new Date(m.createdAt).toLocaleString("ru-RU")}</small>
                 </div>;
             })}</div>

@@ -98,8 +98,11 @@ export type InstructorBooking = {
     id: number;
     instructorId: number;
     customerId: number;
+    customerName?: string;
     serviceOfferId: number;
     serviceName: string;
+    activityType?: string;
+    serviceType?: string;
     startAt: string;
     endAt: string;
     participantsCount: number;
@@ -115,6 +118,8 @@ export type InstructorBooking = {
     customerCompletedAt?: string;
     instructorCompletedAt?: string;
     completionProblem?: string;
+    cancellationReason?: string;
+    createdAt: string;
 };
 export type BookingReview = {
     id: number;
@@ -133,7 +138,6 @@ export type BookingReview = {
 export type InstructorApplicationAdmin = {
     instructorId: number;
     personId?: number;
-    login?: string;
     accountFirstName?: string;
     accountLastName?: string;
     accountMiddleName?: string;
@@ -235,6 +239,8 @@ export const instructorApi = {
     get: (id: number) => json<Instructor>(fetch(`/api/instructors/${id}`)),
     images: (id: number) => json<any[]>(fetch(`/api/images/INSTRUCTOR/${id}`)),
     services: (id: number) => json<ServiceOffer[]>(fetch(`/api/instructors/${id}/services`)),
+    availability: (id: number, date: string) => json<{ startTime: string; endTime: string; state: "OPEN" | "REQUEST" | "BOOKED" | "CLOSED" | "PAST" }[]>(fetch(`/api/instructors/${id}/availability?date=${encodeURIComponent(date)}`)),
+    calendar: (month: string) => json<InstructorBooking[]>(apiFetch(`/api/instructor-bookings/instructor/calendar?month=${encodeURIComponent(month + "-01")}`)),
     schedule: (id: number, date?: string) => json<ScheduleSlot[]>(fetch(`/api/instructors/${id}/schedule${date ? `?date=${date}` : ""}`)),
     me: () => json<InstructorProfile | undefined>(apiFetch("/api/instructor/me")),
     createProfile: (q: any) => json<InstructorProfile>(apiFetch("/api/instructor/me", { method: "POST", body: JSON.stringify(q) })),
@@ -251,6 +257,8 @@ export const instructorApi = {
     updateService: (id: number, q: ServiceOffer) => json<ServiceOffer>(apiFetch(`/api/instructor/me/services/${id}`, { method: "PUT", body: JSON.stringify(q) })),
     deleteService: (id: number) => empty(apiFetch(`/api/instructor/me/services/${id}`, { method: "DELETE" })),
     mySchedule: () => json<ScheduleSlot[]>(apiFetch("/api/instructor/me/schedule")),
+    toggleScheduleRange: (q: ScheduleSlot) => empty(apiFetch("/api/instructor/me/schedule/toggle-range", { method: "POST", body: JSON.stringify(q) })),
+    addScheduleRange: (q: ScheduleSlot) => json<ScheduleSlot[]>(apiFetch("/api/instructor/me/schedule/range", { method: "POST", body: JSON.stringify(q) })),
     addSchedule: (q: ScheduleSlot) => json<ScheduleSlot>(apiFetch("/api/instructor/me/schedule", { method: "POST", body: JSON.stringify(q) })),
     deleteSchedule: (id: number) => empty(apiFetch(`/api/instructor/me/schedule/${id}`, { method: "DELETE" })),
     createBooking: (q: {
@@ -269,13 +277,19 @@ export const instructorApi = {
     resolveBookingDispute: (id: number, reason: string, completed: boolean) => json<InstructorBooking>(apiFetch(`/api/admin/instructor-booking-disputes/${id}/resolve`, { method: "POST", body: JSON.stringify({ reason, completed }) })),
     pendingBookingReviews: () => json<BookingReview[]>(apiFetch("/api/admin/instructor-reviews")),
     moderateBookingReview: (id: number, approved: boolean, reason?: string, expectedUpdatedAt?: string) => json<BookingReview>(apiFetch(`/api/admin/instructor-reviews/${id}/moderate`, { method: "POST", body: JSON.stringify({ approved, reason, expectedUpdatedAt }) })),
+    myBooking: (id: number) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/me/${id}`)),
+    occupied: (date: string) => json<InstructorBooking[]>(apiFetch(`/api/instructor-bookings/instructor/occupied?date=${encodeURIComponent(date)}`)),
     myBookings: () => json<InstructorBooking[]>(apiFetch("/api/instructor-bookings/me")),
+    nextBooking: async () => {
+        const response = await apiFetch("/api/instructor-bookings/instructor/next");
+        return response.status === 204 ? undefined : json<InstructorBooking>(response);
+    },
     instructorBookings: () => json<InstructorBooking[]>(apiFetch("/api/instructor-bookings/instructor/me")),
     createPayment: (id: number) => json<Payment>(apiFetch(`/api/instructor-bookings/${id}/payment`, { method: "POST" })),
     mockSuccess: (id: number) => json<Payment>(apiFetch(`/api/instructor-bookings/payments/${id}/mock/success`, { method: "POST" })),
     acceptBooking: (id: number) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/accept`, { method: "POST" })),
-    declineBooking: (id: number) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/decline`, { method: "POST" })),
-    instructorCancelBooking: (id: number) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/instructor-cancel`, { method: "POST" })),
+    declineBooking: (id: number, reason: string) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/decline`, { method: "POST", body: JSON.stringify({ reason }) })),
+    instructorCancelBooking: (id: number, reason: string) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/instructor-cancel`, { method: "POST", body: JSON.stringify({ reason }) })),
     cancelBooking: (id: number) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/cancel`, { method: "POST" })),
     adminProfileChanges: () => json<InstructorProfileChange[]>(apiFetch(`/api/admin/instructors/profile-changes`)),
     adminApproveProfileChange: (id: number) => empty(apiFetch(`/api/admin/instructors/profile-changes/${id}/approve`, { method: "POST" })),

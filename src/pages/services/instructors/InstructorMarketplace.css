@@ -24,3 +24,94 @@
 .im-day button.active { background: #e0edff; color: #1d4ed8; outline: 2px solid #1d4ed8; }
 .booking-countdown { font-size: 24px; font-weight: 800; font-variant-numeric: tabular-nums; color: #245c98; }
 @media (max-width: 600px) { .booking-order-actions .btn { flex: 1 1 auto; } .booking-cabinet-list > div > span { flex-basis: 100%; } }
+
+/* Catalog images stay within their own box; content is never overlaid. */
+.im-card{display:flex;flex-direction:column;min-width:0;gap:0}
+.im-photo{display:block;position:relative;flex:0 0 230px;height:230px;min-height:0;overflow:hidden;isolation:isolate}
+.im-photo img{position:absolute;inset:0;display:block;width:100%;height:100%;max-height:230px;object-fit:cover}
+.im-photo .im-avatar{display:grid;place-items:center;height:100%}
+.im-card-body{position:relative;min-width:0;flex:1;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
+.im-card-foot{margin-top:auto;flex-wrap:wrap}.im-card-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.im-favorite-wrap{display:inline-flex;flex-direction:column;gap:4px;max-width:100%}.im-favorite{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.im-favorite svg{width:18px;height:18px}.im-favorite.active{color:#c04459}.im-favorite.active svg{fill:currentColor}
+.im-empty-note{padding:12px 14px;border:1px solid rgba(140,140,140,.35);border-radius:12px;line-height:1.45;background:rgba(127,127,127,.08)}
+.im-service-heading{display:flex;justify-content:space-between;align-items:center;margin-top:22px;gap:12px}.im-service-heading h3{margin:0}.im-service-heading span{font-size:13px;opacity:.7}
+.im-service-list{margin:14px 0 24px;display:grid;gap:12px}.im-service-list>div{border:1px solid rgba(127,127,127,.35);border-left:4px solid #4779ad;padding:16px;border-radius:12px;flex-wrap:wrap;gap:14px}.im-service-list>div>span:first-child{flex:1;min-width:160px}.im-service-list>div>strong{font-size:18px;white-space:nowrap}
+.im-service-editor{border:1px solid rgba(127,127,127,.3);border-radius:14px;background:rgba(127,127,127,.05);padding:20px;margin-top:20px}.im-service-editor h3{margin-top:0}
+.im-schedule-editor{display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px;padding:18px;border:1px solid rgba(127,127,127,.3);border-radius:14px}.im-schedule-editor label{display:grid;gap:6px}.im-schedule-actions{grid-column:1/-1;display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.im-hour-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;margin:16px 0 24px}.im-hour{position:relative;min-height:74px;padding:12px 8px;display:grid;align-content:center;gap:6px;border:1px solid rgba(127,127,127,.35);border-radius:12px;text-align:center}.im-hour small{font-size:11px}.im-hour-selected{background:#e6effc;border-color:#6292c6;color:#18467d}.im-hour-free{background:#e1f4e8;border-color:#6ca981;color:#185b38}.im-hour-booked{background:#ffefd7;border-color:#d5a35b;color:#77471a}.im-hour-expired,.im-hour-closed{opacity:.55}.im-hour-remove{position:absolute;top:3px;right:5px;border:0;background:transparent;color:inherit;font-size:19px;cursor:pointer}.im-schedule-dates{display:flex;gap:8px;flex-wrap:wrap}
+.im-cancellation-dialog{width:min(460px,calc(100% - 32px));border:1px solid #aeb8bf;border-radius:16px;padding:24px;color:CanvasText;background:Canvas;box-shadow:0 16px 60px #0005}.im-cancellation-dialog::backdrop{background:#0007}.im-cancellation-dialog h2{margin-top:0}.im-cancellation-dialog label{display:grid;gap:8px;margin:16px 0}.im-cancellation-dialog .im-row-actions{justify-content:flex-end;margin-top:18px}.im-danger-btn{background:#b33a40!important;color:#fff!important;border-color:#b33a40!important}.im-danger-btn:disabled{opacity:.5}
+@media(max-width:600px){.im-schedule-editor{grid-template-columns:1fr 1fr}.im-schedule-editor label:first-child{grid-column:1/-1}.im-card-actions{width:100%}.im-hour-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.im-service-editor{padding:14px}}
+
+.im-card-foot .im-card-actions { width: 100%; justify-content: space-between; }
+.im-card-foot .im-card-actions a { flex: 1; text-align: center; }
+.im-gallery-item { aspect-ratio: auto; display: flex; flex-direction: column; }
+.im-gallery-item img { height: auto; aspect-ratio: 4/3; object-fit: cover; }
+.im-gallery-item .im-gallery-main { position: static; margin: 6px; white-space: normal; font-size: 12px; }
+.im-gallery-item .im-gallery-remove { position: absolute; right: 6px; top: 6px; min-width: 32px; width: 32px; height: 32px; padding: 0; display: grid; place-items: center; }
+.im-gallery-item > span { position: static; margin: 6px; font-size: 12px; }
+
+/* Shared month calendars and the editable hourly schedule. */
+.tz-month-calendar { max-width: 720px; margin: 16px 0; }
+.tz-month-navigation { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.tz-month-navigation label { display: grid; justify-items: center; gap: 5px; }
+.tz-month-title { font-weight: 800; font-size: 17px; text-transform: capitalize; }
+.tz-month-navigation input { width: auto; max-width: 100%; }
+.tz-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.tz-weekday { color: var(--muted); font-size: 12px; text-align: center; }
+.tz-calendar-day { min-height: 47px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 5px; color: inherit; background: #fff; border: 1px solid var(--border); border-radius: 9px; cursor: pointer; }
+.tz-calendar-day.has-events { background: #e7f2eb; border-color: #9bc4aa; }
+.tz-calendar-day.active { background: #315e50; color: white; border-color: #315e50; }
+.tz-calendar-day small { font-size: 11px; font-weight: 700; }
+.tz-calendar-day:disabled, .im-hour:disabled { opacity: .48; cursor: not-allowed; }
+.im-hour-booked:disabled { opacity: .85; }
+button.im-hour { color: inherit; cursor: pointer; background: #fff; font: inherit; }
+button.im-hour-selected { background: #e6effc; color: #18467d; border-color: #6292c6; }
+button.im-hour-free { background: #e1f4e8; color: #185b38; border-color: #6ca981; }
+button.im-hour-booked { background: #ffefd7; color: #77471a; border-color: #d5a35b; }
+button.im-hour-request { background: #f3f5f8; border-style: dashed; color: #425675; }
+.tz-calendar-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.tz-booking-calendar { padding: 16px; border: 1px solid var(--border); border-radius: 14px; margin: 12px 0; }
+.tz-calendar-orders { display: grid; gap: 8px; }
+.tz-calendar-orders button { justify-content: space-between; flex-wrap: wrap; text-align: left; }
+.booking-cabinet-list > div > .booking-order-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: 1 1 250px; }
+.booking-cabinet-list > div > .tz-booking-status-end { width: 100%; flex: 1 0 100%; text-align: right; border-top: 1px solid var(--border); padding-top: 8px; }
+.im-manage-list .tz-status-text, .tz-status-text { display: inline-flex; flex: none; font-size: 12px; font-weight: 800; border-radius: 999px; padding: 5px 9px; background: #e9edf2; color: #34445a; opacity: 1; }
+.tz-status-text.tz-status-confirmed { color: #166534; background: #dcfce7; }
+.tz-status-text.tz-status-completed { color: #16605a; background: #ccfbf1; }
+.tz-status-text.tz-status-pending_instructor { color: #174e91; background: #dbeafe; }
+.tz-status-text.tz-status-pending_payment { color: #92400e; background: #fef3c7; }
+.tz-status-text.tz-status-awaiting_completion { color: #9a3412; background: #ffedd5; }
+.tz-status-text.tz-status-disputed { color: #6b21a8; background: #f3e8ff; }
+.tz-status-text.tz-status-instructor_cancelled, .tz-status-text.tz-status-instructor_declined, .tz-status-text.tz-status-user_cancelled, .tz-status-text.tz-status-system_cancelled { color: #991b1b; background: #fee2e2; }
+.tz-status-text.tz-status-expired { color: #475569; background: #e2e8f0; }
+@media (max-width: 500px) { .tz-calendar-grid { gap: 3px; } .tz-calendar-day { min-height: 42px; } .tz-month-navigation { gap: 4px; } }
+.im-manage-list small:has(.tz-status-text) { opacity: 1; }
+
+.tz-schedule-range { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 12px 0; }
+.tz-schedule-range label { display: grid; gap: 5px; }
+.tz-schedule-range select { min-width: 90px; }
+
+.tz-calendar-legend{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.tz-calendar-legend span{font-size:12px;padding:5px 9px;border-radius:6px;border:1px solid transparent}
+.tz-calendar-day.tz-day-open,.tz-calendar-legend .tz-day-open{background:#d9f3e2;color:#185b38;border-color:#79bc91}
+.tz-calendar-day.tz-day-booked,.tz-calendar-legend .tz-day-booked{background:#dbeafe;color:#18467d;border-color:#6599db}
+.tz-calendar-day.tz-day-unset,.tz-calendar-legend .tz-day-unset{background:#fff1b8;color:#705410;border-color:#dbc66a}
+.tz-calendar-day.tz-day-closed,.tz-calendar-legend .tz-day-closed{background:#eef0f2;color:#5a626b;border-color:#aab1b9}
+.tz-calendar-day.active[class*="tz-day-"]{outline:2px solid #315e50;outline-offset:1px;font-weight:700}
+button.im-hour-booked{background:#dbeafe;color:#18467d;border-color:#6599db}
+.tz-schedule-presets{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:12px 0}.tz-schedule-presets>div{display:grid;align-content:start;gap:5px}.tz-schedule-presets small{line-height:1.4;color:var(--muted,#666)}
+.tz-work-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}.tz-work-summary>div{padding:16px;border:1px solid var(--border,#ddd);border-radius:12px}.tz-work-summary strong{display:block;font-size:28px}.tz-work-filters{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}.tz-work-filters label{display:grid;gap:4px;flex:1;min-width:145px}
+
+/* Compact schedule agenda and next appointment. */
+.tz-schedule-overview{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px;align-items:start;margin:14px 0 20px}
+.tz-schedule-month,.tz-schedule-agenda{min-width:0}
+.tz-schedule-agenda{border:1px solid var(--border,#d9e1e4);border-radius:12px;padding:12px;background:var(--card,#fff)}
+.tz-schedule-agenda>header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.tz-schedule-agenda>header h3{margin:0;font-size:16px}
+.tz-schedule-agenda>header span{font-size:13px;color:var(--muted,#657586)}
+.tz-schedule-agenda .tz-day-bookings{gap:7px;max-height:360px;overflow:auto}
+.tz-schedule-agenda .help{margin:8px 0}
+.tz-next-booking{padding:12px 16px;margin:12px 0}
+.tz-next-booking h2{font-size:17px;margin:0 0 8px}
+.tz-next-booking .tz-compact-booking{padding:0;border:0}
+button.im-hour-closed:not(:disabled){opacity:1;background:#f2f4f5;border-color:#cdd5db;color:#56626d}
+@media(max-width:800px){.tz-schedule-overview{grid-template-columns:1fr;gap:12px}.tz-schedule-agenda .tz-day-bookings{max-height:none}}

@@ -1,3 +1,4 @@
+import { markAdminViewed } from "../../api/adminRequests";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { instructorApi, type BookingReview, type InstructorBooking } from "../../api/instructorMarketplaceApi";
@@ -11,8 +12,8 @@ export function InstructorReviewsPage() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(true);
     useEffect(() => {
-        instructorApi.bookingDisputes().then(setDisputes).catch(e => setError(e.message));
-        instructorApi.pendingBookingReviews().then(setReviews).catch(e => setError(e.message)).finally(() => setLoading(false));
+        instructorApi.bookingDisputes().then(items => { setDisputes(items); void markAdminViewed("disputes", items.map(item => item.id)); }).catch(e => setError(e.message));
+        instructorApi.pendingBookingReviews().then(items => { setReviews(items); void markAdminViewed("reviews", items.map(item => item.id)); }).catch(e => setError(e.message)).finally(() => setLoading(false));
     }, []);
     async function moderate(id: number, approved: boolean) {
         setBusy(id);
@@ -33,7 +34,7 @@ export function InstructorReviewsPage() {
     return <div className="admin-page">
         <Link className="btn" to="/admin">← Админка</Link>
         <h1>Модерация отзывов</h1>
-        <button className="btn" onClick={() => instructorApi.pendingBookingReviews().then(setReviews).catch(e => setError(e.message))}>Обновить список</button>
+        <button className="btn" onClick={() => instructorApi.pendingBookingReviews().then(items => { setReviews(items); void markAdminViewed("reviews", items.map(item => item.id)); }).catch(e => setError(e.message))}>Обновить список</button>
         <p>Проверьте текст на оскорбления, внешние ссылки, рекламу и персональные данные. Обоснованная критика разрешена.</p>
         {error && <p className="im-error" role="alert">{error}</p>}
         {loading ? <p>Загрузка…</p> : reviews.length === 0 ? <p>Нет отзывов на модерации.</p> : null}

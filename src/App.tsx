@@ -14,6 +14,7 @@ import { WeatherPage } from "./pages/WeatherPage";
 import { Footer } from "./components/Footer";
 import { CatalogResourcePage } from "./pages/services/CatalogResourcePage";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
+import { AdminAccessPage } from "./pages/admin/AdminAccessPage";
 import { InstructorApplicationsPage } from "./pages/admin/InstructorApplicationsPage";
 import { InstructorApplicationPage } from "./pages/admin/InstructorApplicationPage";
 import { InstructorProfileChangesPage } from "./pages/admin/InstructorProfileChangesPage";
@@ -30,6 +31,7 @@ import { InstructorAccountPage } from "./pages/InstructorAccountPage";
 import { ChatsPage } from "./pages/chat/ChatsPage";
 import { ChatPage } from "./pages/chat/ChatPage";
 import { InstructorReviewsPage } from "./pages/admin/InstructorReviewsPage";
+import { SupportPanel } from "./components/SupportPanel";
 import { MessageTemplatesPage } from "./pages/admin/MessageTemplatesPage";
 
 
@@ -68,6 +70,8 @@ function App() {
                 path="/instructor-account"
                 element={<ProtectedRoute><InstructorAccountPage /></ProtectedRoute>}
               />
+              <Route path="/support" element={<ProtectedRoute><SupportPanel /></ProtectedRoute>} />
+              <Route path="/admin/support" element={<ProtectedRoute requiredRole="ADMIN"><SupportPanel admin /></ProtectedRoute>} />
               <Route path="/chats" element={<ProtectedRoute><ChatsPage /></ProtectedRoute>} />
               <Route path="/chat/:id" element={<ProtectedRoute><ChatPage /></ProtectedRoute>} />
               <Route
@@ -79,6 +83,14 @@ function App() {
                 element={
                   <ProtectedRoute requiredRole="ADMIN">
                     <AdminDashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/admin/access"
+                element={
+                  <ProtectedRoute requiredRole="SUPER_ADMIN">
+                    <AdminAccessPage />
                   </ProtectedRoute>
                 }
               />
