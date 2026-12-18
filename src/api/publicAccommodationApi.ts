@@ -15,6 +15,7 @@ export type AccommodationSort =
   | "NEWEST";
 
 export type AccommodationSearchParams = {
+  resortCode?: string;
   page?: number;
   size?: number;
   query?: string;
@@ -91,6 +92,7 @@ export const publicAccommodationApi = {
   ): Promise<AccommodationPage> {
     const params = new URLSearchParams();
 
+    append(params, "resortCode", filters.resortCode ?? "arkhyz");
     append(params, "page", filters.page ?? 0);
     append(params, "size", filters.size ?? 20);
     append(params, "query", filters.query?.trim() || undefined);
@@ -110,7 +112,7 @@ export const publicAccommodationApi = {
     append(params, "hasPool", filters.hasPool);
     append(params, "petFriendly", filters.petFriendly);
 
-    append(params, "district", filters.district?.trim() || undefined);
+    append(params, "area", filters.district?.trim() || undefined);
     append(params, "maxDistanceToLiftMeters", filters.maxDistanceToLiftMeters);
     append(params, "sort", filters.sort ?? "RECOMMENDED");
 

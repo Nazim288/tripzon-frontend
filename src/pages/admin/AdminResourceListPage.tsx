@@ -1,3 +1,5 @@
+import { useResort } from "../../api/resort";
+import { Pagination, useListPagination } from "../../components/ListControls";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { adminCrudApi, type AdminRecord } from "../../api/adminCrudApi";
@@ -47,6 +49,7 @@ function targetTypeLabel(value?: string | null) {
 
 function AdminReviewsModerationBlock() {
   const [reviews, setReviews] = useState<ReviewDto[]>([]);
+  const reviewPage = useListPagination(reviews);
   const [loading, setLoading] = useState(true);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
   const [error, setError] = useState("");
@@ -136,7 +139,7 @@ function AdminReviewsModerationBlock() {
 
         {!loading && !error && reviews.length > 0 ? (
           <div className="admin-review-list">
-            {reviews.map((review) => (
+            {reviewPage.items.map((review) => (
               <article className="admin-review-card" key={review.id}>
                 <div className="admin-review-card__header">
                   <div>
@@ -183,17 +186,20 @@ function AdminReviewsModerationBlock() {
             ))}
           </div>
         ) : null}
+        <Pagination current={reviewPage.current} total={reviewPage.total} setPage={reviewPage.setPage}/>
       </section>
     </div>
   );
 }
 
 export function AdminResourceListPage() {
+  const { resorts } = useResort();
   const { resourceKey } = useParams();
   const config = getAdminResource(resourceKey);
   const navigate = useNavigate();
 
   const [items, setItems] = useState<AdminRecord[]>([]);
+  const pagination = useListPagination(items, resourceKey);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -331,7 +337,7 @@ export function AdminResourceListPage() {
               <thead>
                 <tr>
                   {config.listColumns.map((column) => (
-                    <th key={column}>{column}</th>
+                    <th key={column}>{column === "resortCode" ? "Курорт" : column}</th>
                   ))}
                   <th>Действия</th>
                 </tr>
@@ -348,10 +354,10 @@ export function AdminResourceListPage() {
                     </td>
                   </tr>
                 ) : (
-                  items.map((item) => (
+                  pagination.items.map((item) => (
                     <tr key={item.id ?? recordTitle(item, config)}>
                       {config.listColumns.map((column) => (
-                        <td key={column}>{displayValue(item[column])}</td>
+                        <td key={column}>{column === "resortCode" ? resorts.find(resort => resort.code === item[column])?.name || displayValue(item[column]) : displayValue(item[column])}</td>
                       ))}
 
                       <td>
@@ -409,6 +415,7 @@ export function AdminResourceListPage() {
             </table>
           </div>
         ) : null}
+        {!loading && !error && <Pagination current={pagination.current} total={pagination.total} setPage={pagination.setPage}/>}
       </section>
     </div>
   );

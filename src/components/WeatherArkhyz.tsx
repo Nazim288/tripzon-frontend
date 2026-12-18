@@ -1,3 +1,4 @@
+import { useResort } from "../api/resort";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 
@@ -30,6 +31,7 @@ export function WeatherArkhyz({
   hideLink?: boolean;
   compact?: boolean;
 }) {
+  const { resort } = useResort();
   const [st, setSt] = useState<WeatherState>({
     tempC: null,
     code: null,
@@ -45,14 +47,14 @@ export function WeatherArkhyz({
       try {
         setSt((s) => ({ ...s, isLoading: true, error: null }));
 
-        const lat = 43.565;
-        const lon = 41.277;
+        const lat = resort.latitude;
+        const lon = resort.longitude;
 
         const url =
           `https://api.open-meteo.com/v1/forecast` +
           `?latitude=${lat}&longitude=${lon}` +
           `&current=temperature_2m,weather_code,wind_speed_10m` +
-          `&timezone=Europe/Moscow`;
+          `&wind_speed_unit=ms&timezone=Europe/Moscow`;
 
         const res = await fetch(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -95,7 +97,7 @@ export function WeatherArkhyz({
       cancelled = true;
       clearInterval(t);
     };
-  }, []);
+  }, [resort.latitude, resort.longitude]);
 
   const temp =
     st.tempC == null || st.isLoading || st.error
@@ -109,7 +111,7 @@ export function WeatherArkhyz({
 
   if (compact) {
     return (
-      <Link to="/weather" className="nav-weather" title="Погода в Архызе">
+      <Link to="/weather" className="nav-weather" title={`Погода · ${resort.name}`}>
         <span className="nav-weather__icon">🌤</span>
         <span className="nav-weather__temp">{temp}</span>
         <span className="nav-weather__text">{text}</span>
@@ -120,7 +122,7 @@ export function WeatherArkhyz({
   return (
     <div className="weather-card-content">
       <div>
-        <div className="weather-title">🌤 Погода в Архызе</div>
+        <div className="weather-title">🌤 Погода · {resort.name}</div>
         <div className="help weather-desc">
           {st.isLoading
             ? "Загрузка…"

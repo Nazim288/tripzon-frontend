@@ -1,9 +1,11 @@
+import { defaultBookingLesson, hourlyTotal, lessonTypeName, participantLabel } from "../../../types/instructorTariffs";
+import { useResort } from "../../../api/resort";
+import { Pagination, useListPagination } from "../../../components/ListControls";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { directionLabels, getDirections } from "../../../types/instructorDirections";
 import { instructorApi, type Instructor, type ScheduleSlot, type ServiceOffer } from "../../../api/instructorMarketplaceApi";
 import { publicReviewApi, type ReviewDto } from "../../../api/publicReviewApi";
-import { resortDate } from "../../../components/BookingCompletionActions";
 import { useAuth } from "../../../auth/AuthProvider";
 import "./InstructorMarketplace.css";
 import { MonthCalendar, resortToday } from "../../../components/MonthCalendar";
@@ -11,92 +13,170 @@ import { InstructorFavoriteButton } from "../../../components/InstructorFavorite
 
 const money = (n: number, c = "RUB") => new Intl.NumberFormat("ru-RU", { style: "currency", currency: c, maximumFractionDigits: 2 }).format(n);
 const slotKey = (s: ScheduleSlot) => `${s.availableDate}T${s.startTime}`;
-const hourMs = 3600000;
 
 export function InstructorDetailPage() {
     const { id } = useParams();
+    const { setResortCode } = useResort();
     const nav = useNavigate();
     const auth = useAuth();
     const iid = Number(id);
     const [x, setX] = useState<Instructor | null>(null);
     const [offers, setOffers] = useState<ServiceOffer[]>([]);
-    const [day, setDay] = useState(resortToday);
+    const [day, setDay] = useState("");
     const [month, setMonth] = useState(() => resortToday().slice(0, 7));
     const [hours, setHours] = useState<Awaited<ReturnType<typeof instructorApi.availability>>>([]);
-    const [hoursLoading, setHoursLoading] = useState(true);
+    const [hoursLoading, setHoursLoading] = useState(false);
     const [hoursError, setHoursError] = useState("");
     const [revision, setRevision] = useState(0);
     const [images, setImages] = useState<any[]>([]);
     const [reviews, setReviews] = useState<ReviewDto[]>([]);
+    const reviewPage = useListPagination(reviews, String(iid), 10);
+    const [direction, setDirection] = useState("");
+    const [lessonType, setLessonType] = useState("");
     const [offer, setOffer] = useState<ServiceOffer | null>(null);
+    const [duration, setDuration] = useState(60);
     const [selected, setSelected] = useState<ScheduleSlot[]>([]);
-    const [people, setPeople] = useState(0);
     const [note, setNote] = useState("");
     const [busy, setBusy] = useState(false);
     const [err, setErr] = useState("");
-    const [peopleError, setPeopleError] = useState(false);
+    const [bookingIssue, setBookingIssue] = useState<"offer" | "date" | "time" | null>(null);
+    function clearBookingError() {
+        setBookingIssue(null);
+        setErr("");
+    }
+    function showBookingIssue(issue: "offer" | "date" | "time", message: string) {
+        setBookingIssue(issue);
+        setErr(message);
+        requestAnimationFrame(() => {
+            const target = document.getElementById(`im-choose-${issue}`);
+            target?.focus({ preventScroll: true });
+            target?.scrollIntoView({ behavior: "smooth", block: "start" });
+        });
+    }
     useEffect(() => {
         let cancelled = false;
         setSelected([]);
         setX(null);
-        setPeople(0);
-        setErr("");
+        setReviews([]);
+        setDay("");
+        setMonth(resortToday().slice(0, 7));
+        setDirection("");
+        setOffer(null);
+        setLessonType("");
+        setDuration(60);
+        setOffers([]);
+        clearBookingError();
         Promise.all([instructorApi.get(iid), instructorApi.services(iid), instructorApi.images(iid)]).then(([a, b, d]) => {
             if (cancelled) return;
             setX(a);
-            setOffers(b);
+            if (a.resortCode) setResortCode(a.resortCode);
+            const available = b.filter(o => o.priceUnit === "HOUR" && o.durationMinutes === 60);
+            setOffers(available);
+            const firstDirection = available[0]?.activityType || "";
+            const initialLesson = defaultBookingLesson(available, firstDirection);
+            setDirection(firstDirection);
+            setLessonType(initialLesson.lessonType);
+            setOffer(initialLesson.offer);
             setImages(d);
-            setOffer(null);
         }).catch(e => { if (!cancelled) setErr(e.message); });
         publicReviewApi.getReviews("INSTRUCTOR", iid).then(a => { if (!cancelled) setReviews(a); }).catch(() => undefined);
         return () => { cancelled = true; };
-    }, [iid]);
+    }, [iid, setResortCode]);
     useEffect(() => {
         let active = true;
-        setHours([]); setHoursLoading(true); setHoursError(""); setSelected([]);
+        setHours([]);
+        setHoursError("");
+        setSelected([]);
+        if (!day) {
+            setHoursLoading(false);
+            return;
+        }
+        setHoursLoading(true);
         instructorApi.availability(iid, day).then(result => { if (active) setHours(result); }).catch(() => { if (active) setHoursError("Не удалось загрузить доступность. Попробуйте ещё раз."); }).finally(() => { if (active) setHoursLoading(false); });
         return () => { active = false; };
     }, [iid, day, revision]);
-    function chooseDay(value: string) { setDay(value); setSelected([]); setErr(""); }
-    function chooseMonth(value: string) { setMonth(value); chooseDay(value === resortToday().slice(0, 7) ? resortToday() : `${value}-01`); }
-    const requiresConfirmation = selected.some(s => hours.some(h => h.startTime === s.startTime && h.state === "REQUEST"));
-    const group = offer?.serviceType === "GROUP";
-    const participantOptions = offer && group ? Array.from({ length: 9 }, (_, i) => i + 2).filter(n => n >= offer.minParticipants && n <= offer.maxParticipants) : [];
-    const total = offer ? offer.price * (offer.priceUnit === "HOUR" ? selected.length : 1) : 0;
-    const fixedHours = offer?.priceUnit !== "HOUR" ? (offer?.durationMinutes || 60) / 60 : null;
-    function toggleSlot(s: ScheduleSlot) {
-        setErr("");
-        const key = slotKey(s);
-        if (selected.some(v => slotKey(v) === key)) {
-            const next = selected.filter(v => slotKey(v) !== key);
-            if (next.length > 1 && resortDate(slotKey(next[next.length - 1])).getTime() - resortDate(slotKey(next[0])).getTime() !== (next.length - 1) * hourMs) {
-                setErr("Чтобы сохранить непрерывное занятие, снимите крайний интервал.");
-                return;
-            }
-            setSelected(next);
+    function chooseDay(value: string) {
+        if (!offer) {
+            showBookingIssue("offer", nextStep);
             return;
         }
-        if (selected.length && s.availableDate !== selected[0].availableDate) {
-            setSelected([s]);
-            return;
-        }
-        const next = [...selected, s].sort((a, b) => slotKey(a).localeCompare(slotKey(b)));
-        if (resortDate(slotKey(next[next.length - 1])).getTime() - resortDate(slotKey(next[0])).getTime() !== (next.length - 1) * hourMs) {
-            setErr("Выберите последовательные часовые интервалы без пропусков.");
-            return;
-        }
-        setSelected(next);
+        setDay(value);
+        setSelected([]);
+        setHours([]);
+        setHoursLoading(true);
+        setHoursError("");
+        clearBookingError();
+        if (value === day) setRevision(v => v + 1);
     }
+    function chooseMonth(value: string) {
+        setMonth(value);
+        setDay("");
+        setSelected([]);
+        clearBookingError();
+    }
+    const requiresConfirmation = selected.some(s => hours.some(h => h.startTime === s.startTime && h.state === "REQUEST"));
+    const group = lessonType === "GROUP";
+    const directionOffers = offers.filter(o => o.activityType === direction);
+    const groupRates = directionOffers.filter(o => o.serviceType === "GROUP").sort((a, b) => a.minParticipants - b.minParticipants);
+    const individualRate = directionOffers.find(o => o.serviceType === "INDIVIDUAL");
+    const people = offer?.minParticipants || 0;
+    const directions = [...new Set(offers.map(o => o.activityType))];
+    const total = offer ? hourlyTotal(offer.price, people, duration) : 0;
+    const deposit = Math.round(Math.round(total * 100) * 8 / 100) / 100;
+    const durationLabel = (minutes: number) => minutes === 90 ? "1 ч 30 мин" : `${minutes / 60} ч`;
+    function chooseDirection(value: string) {
+        const initialLesson = defaultBookingLesson(offers, value);
+        setDirection(value);
+        setOffer(initialLesson.offer);
+        setSelected([]);
+        setLessonType(initialLesson.lessonType);
+        setDay("");
+        setDuration(60);
+        clearBookingError();
+    }
+    function candidate(index: number): { state: (typeof hours)[number]["state"]; parts: typeof hours } {
+        const parts = hours.slice(index, index + duration / 30);
+        if (duration < 60 || duration % 30 !== 0 || parts.length !== duration / 30) return { state: "CLOSED", parts: [] };
+        const states = parts.map(part => part.state);
+        const state = states.includes("PAST") ? "PAST" : states.includes("BOOKED") ? "BOOKED" : states.includes("CLOSED") ? "CLOSED" : states.includes("REQUEST") ? "REQUEST" : "OPEN";
+        return { state, parts };
+    }
+    function chooseStart(index: number) {
+        const { parts, state } = candidate(index);
+        if (!["OPEN", "REQUEST"].includes(state)) return;
+        clearBookingError();
+        setSelected(parts.map(part => ({ availableDate: day, startTime: part.startTime, endTime: part.endTime, available: true, isActive: true })));
+    }
+    function chooseLesson(type: string) {
+        if (lessonType === type) return;
+        setLessonType(type);
+        setOffer(type === "INDIVIDUAL" ? individualRate || null : null);
+        setDuration(60);
+        setDay("");
+        setSelected([]);
+        clearBookingError();
+    }
+    function chooseGroupRate(value: ServiceOffer) {
+        if (offer?.id === value.id) return;
+        setOffer(value);
+        setDay("");
+        setSelected([]);
+        clearBookingError();
+    }
+    const nextStep = !direction ? "Сначала выберите направление." : !lessonType ? "Сначала выберите вид занятия: индивидуальное или групповое." : !offer ? "Выберите количество участников группового занятия." : !day ? "Выберите день занятия в календаре." : !selected.length ? "Выберите доступное время занятия." : "";
     async function book() {
         if (!offers.length) { setErr("Инструктор пока не указал услуги. Отправить заявку нельзя."); return; }
-        if (!offer || !selected.length) { setErr(!offer && !selected.length ? "Выберите услугу, дату и время." : !offer ? "Выберите услугу." : "Выберите дату и свободное время."); return; }
+        if (busy) return;
+        if (!offer) { showBookingIssue("offer", nextStep); return; }
+        if (!day) { showBookingIssue("date", nextStep); return; }
+        if (hoursLoading) { showBookingIssue("time", "Расписание загружается. Дождитесь доступных интервалов."); return; }
+        if (hoursError) { showBookingIssue("time", "Не удалось загрузить доступное время. Повторите загрузку."); return; }
+        if (!selected.length || selected.length * 30 !== duration) { showBookingIssue("time", "Выберите свободный промежуток времени для занятия."); return; }
         if (!auth.isAuthenticated) { nav(`/login?redirect=${encodeURIComponent(window.location.pathname)}`); return; }
-        if (group && !participantOptions.includes(people)) { setPeopleError(true); setErr("Укажите количество участников группового занятия."); return; }
-        if (fixedHours !== null && selected.length !== fixedHours) { setErr(`Для этой услуги требуется ${fixedHours} ч.`); return; }
         setBusy(true);
-        setErr("");
+        clearBookingError();
         try {
-            const booking = await instructorApi.createBooking({ serviceOfferId: offer.id!, startAt: slotKey(selected[0]), participantsCount: group ? people : 1, hours: selected.length, note });
+            const booking = await instructorApi.createBooking({ serviceOfferId: offer.id!, startAt: slotKey(selected[0]), participantsCount: people, durationMinutes: selected.length * 30, note });
             nav(`/instructor-bookings/${booking.id}/payment`, { state: { booking, instructor: x } });
         } catch (e: any) {
             setErr(e.message);
@@ -125,32 +205,78 @@ export function InstructorDetailPage() {
         </section>
         <div className="im-detail-grid">
             <section className="card">
-                <h2>Выберите занятие</h2>{!offers.length && <p className="im-empty-note">Инструктор пока не указал услуги. Отправить заявку нельзя. Проверьте раздел услуг позже.</p>}
-                <div className="im-offers">{offers.map(o => <button type="button" key={o.id} className={`im-offer ${offer?.id === o.id ? "active" : ""}`} onClick={() => { setOffer(o); setPeople(0); setPeopleError(false); setErr(""); }}><span><b>{o.name}</b><small>{o.priceUnit === "HOUR" ? "За час" : `${o.durationMinutes} мин`} · до {o.maxParticipants} чел.</small></span><strong>{money(o.price, o.currency)}</strong></button>)}</div>
-                <h2>Свободное время</h2>
-                <p className="help">Выберите один или несколько последовательных часовых интервалов. Начало занятия в целый час. Время указано по Архызу.</p>
-                <MonthCalendar month={month} onMonth={chooseMonth} day={day} onDay={chooseDay} min={resortToday()}/>
-                <p className="help">Зелёные часы открыты инструктором. По остальным незанятым часам можно отправить запрос: инструктор подтвердит возможность занятия.</p>
-                {hoursLoading ? <p>Проверяем время…</p> : hoursError ? <p role="alert">{hoursError} <button type="button" className="btn" onClick={() => setRevision(v => v + 1)}>Повторить</button></p> : <div className="im-hour-grid">{hours.map(h => {
-                    const slot: ScheduleSlot = { availableDate: day, startTime: h.startTime, endTime: h.endTime, available: true, isActive: true };
-                    const chosen = selected.some(v => slotKey(v) === slotKey(slot));
-                    return <button type="button" key={h.startTime} className={`im-hour ${chosen ? "im-hour-selected" : h.state === "OPEN" ? "im-hour-free" : h.state === "REQUEST" ? "im-hour-request" : h.state === "BOOKED" ? "im-hour-booked" : "im-hour-expired"}`} disabled={!offers.length || !["OPEN", "REQUEST"].includes(h.state)} aria-pressed={chosen} onClick={() => toggleSlot(slot)}><b>{h.startTime.slice(0, 5)}–{h.endTime.slice(0, 5)}</b><small>{{ OPEN: "Открыто для бронирования", REQUEST: "По запросу", BOOKED: "Занято", CLOSED: "Закрыто", PAST: "Прошло" }[h.state]}</small></button>;
-                })}</div>}
-                <h2>Отзывы об инструкторе</h2>
-                {reviews.length ? reviews.map(r => <article className="card" key={r.id}><b>{r.userName || "Ученик"} · {r.rating}/5</b><p style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>{r.comment}</p></article>) : <p className="help">Пока нет опубликованных отзывов.</p>}
+                <h2 id="im-choose-offer" tabIndex={-1}>1. Выберите занятие</h2>
+                {bookingIssue === "offer" && <p className="im-booking-validation" role="alert">{err}</p>}
+                {!offers.length && <p className="im-empty-note">Инструктор пока не указал услуги. Отправить заявку нельзя. Проверьте раздел услуг позже.</p>}
+                {directions.length > 0 && <>
+                    <h3 className="im-step-title">Направление</h3>
+                    <div className="im-choice-row">{directions.map(value => <button type="button" className={`btn ${direction === value ? "btn-primary" : ""}`} key={value} aria-pressed={direction === value} onClick={() => { if (direction !== value) chooseDirection(value); }}>{directionLabels[value] || value}</button>)}</div>
+                    <h3 className="im-step-title">Вид занятия</h3>
+                    <p className="help im-choice-help">Нажмите на нужный вид занятия, чтобы выбрать его.</p>
+                    {!direction ? <p className="im-booking-step-hint">Сначала выберите направление выше.</p> : <div className="im-offers">
+                        {individualRate && <button type="button" aria-pressed={lessonType === "INDIVIDUAL"} className={`btn im-offer ${lessonType === "INDIVIDUAL" ? "btn-primary" : ""}`} onClick={() => chooseLesson("INDIVIDUAL")}>
+                            <span className="im-lesson-label"><b>{lessonType === "INDIVIDUAL" ? "✓ " : ""}Индивидуальное</b><small>1 человек</small></span>
+                            <span className="im-lesson-price"><strong>{money(individualRate.price, individualRate.currency)} / час</strong><small>{lessonType === "INDIVIDUAL" ? "Выбрано" : "Выбрать"}</small></span>
+                        </button>}
+                        {!!groupRates.length && <button type="button" aria-pressed={group} className={`btn im-offer ${group ? "btn-primary" : ""}`} onClick={() => chooseLesson("GROUP")}>
+                            <span className="im-lesson-label"><b>{group ? "✓ " : ""}Групповое</b><small>Для нескольких участников</small></span>
+                            <span className="im-lesson-price"><strong>От {money(Math.min(...groupRates.map(rate => rate.price)), groupRates[0].currency)} / чел. / час</strong><small>{group ? "Выбрано" : "Выбрать"}</small></span>
+                        </button>}
+                    </div>}
+                    {group && <>
+                        <h3 className="im-step-title">Количество участников</h3>
+                        <div className="im-offers">{groupRates.map(rate => {
+                            const chosen = offer?.id === rate.id;
+                            return <button type="button" key={rate.id} aria-pressed={chosen} className={`btn im-offer ${chosen ? "btn-primary" : ""}`} onClick={() => chooseGroupRate(rate)}>
+                                <span className="im-lesson-label"><b>{chosen ? "✓ " : ""}{participantLabel(rate.minParticipants)}</b><small>{money(rate.price, rate.currency)} / чел. / час</small></span>
+                                <span className="im-lesson-price"><strong>{money(hourlyTotal(rate.price, rate.minParticipants, 60), rate.currency)} / группа / час</strong><small>{chosen ? "Выбрано" : "Выбрать"}</small></span>
+                            </button>;
+                        })}</div>
+                        {!offer && <p className="im-booking-step-hint">Выберите численность группы, чтобы рассчитать стоимость и выбрать дату.</p>}
+                    </>}
+                    {direction && <><h3 className="im-step-title">Продолжительность</h3><div className="im-choice-row">{[60, 90, 120].map(minutes => <button type="button" key={minutes} className={`btn ${duration === minutes ? "btn-primary" : ""}`} aria-pressed={duration === minutes} onClick={() => { if (minutes !== duration) { setDuration(minutes); setSelected([]); clearBookingError(); } }}>{durationLabel(minutes)}</button>)}</div></>}
+                    <h2 id="im-choose-date" tabIndex={-1}>2. Выберите день</h2>
+                    {bookingIssue === "date" && <p className="im-booking-validation" role="alert">{err}</p>}
+                    {!offer && <p className="help im-choice-help">{nextStep}</p>}
+                    <MonthCalendar month={month} onMonth={chooseMonth} day={day} onDay={chooseDay} min={resortToday()}/>
+                    <h2 id="im-choose-time" tabIndex={-1}>3. Выберите время</h2>
+                    {bookingIssue === "time" && <p className="im-booking-validation" role="alert">{err}</p>}
+                    {!offer || !day ? <div className="im-booking-step-hint">{nextStep} <button type="button" className="btn" onClick={() => showBookingIssue(!offer ? "offer" : "date", nextStep)}>{!offer ? "К выбору занятия" : "К выбору дня"}</button></div> : <>
+                        <p className="help">Время по МСК. Зелёные интервалы открыты инструктором. Для незанятых интервалов «По запросу» требуется подтверждение.</p>
+                        {hoursLoading ? <p>Проверяем время…</p> : hoursError ? <p role="alert">{hoursError} <button type="button" className="btn" onClick={() => setRevision(v => v + 1)}>Повторить</button></p> : <div className="im-hour-grid">{hours.map((h, index) => {
+                            const { parts, state } = candidate(index);
+                            if (!parts.length) return null;
+                            const chosen = selected[0]?.startTime === h.startTime;
+                            return <button type="button" key={h.startTime} className={`im-hour ${chosen ? "im-hour-selected" : state === "OPEN" ? "im-hour-free" : state === "REQUEST" ? "im-hour-request" : state === "BOOKED" ? "im-hour-booked" : "im-hour-expired"}`} disabled={!["OPEN", "REQUEST"].includes(state)} aria-pressed={chosen} onClick={() => chooseStart(index)}><b>{h.startTime.slice(0, 5)}–{parts[parts.length - 1].endTime.slice(0, 5)}</b><small>{{ OPEN: "Доступно для бронирования", REQUEST: "По запросу", BOOKED: "Занято", CLOSED: "Закрыто", PAST: "Прошло" }[state]}</small></button>;
+                        })}</div>}
+                        {!hoursLoading && !hoursError && !hours.some((_, index) => ["OPEN", "REQUEST"].includes(candidate(index).state)) && <p className="im-empty-note">На эту дату нет подходящих интервалов. Выберите другой день или продолжительность.</p>}
+                    </>}
+                </>}
             </section>
             <aside className="card im-bookbox">
                 <h2>Бронирование</h2>
-                <div className="im-summary"><span>Услуга <b>{offer?.name || "—"}</b></span><span>Время <b>{selected.length ? `${selected[0].availableDate} ${selected[0].startTime.slice(0, 5)}–${selected[selected.length - 1].endTime.slice(0, 5)}` : "Выберите"}</b></span><span>Продолжительность <b>{selected.length} ч.</b></span></div>
-                {group ? <label>Количество участников *<select className="input" aria-invalid={peopleError} value={people || ""} onChange={e => { setPeople(Number(e.target.value)); setPeopleError(false); setErr(""); }}><option value="">Выберите количество человек</option>{participantOptions.map(n => <option key={n} value={n}>{n} чел.</option>)}</select>{peopleError && <small className="im-error">Укажите количество участников.</small>}{!participantOptions.length && <small>У услуги нет доступного диапазона от 2 до 10 человек.</small>}</label> : <p>Количество участников: 1</p>}
+                <div className="im-summary">
+                    <span>Услуга <b>{direction && lessonType ? `${directionLabels[direction] || direction} · ${lessonTypeName(lessonType)}` : "Не выбрана"}</b></span>
+                    <span>Участники <b>{offer ? participantLabel(people) : "Не выбраны"}</b></span>
+                    <span>Время <b>{selected.length ? `${selected[0].availableDate} ${selected[0].startTime.slice(0, 5)}–${selected[selected.length - 1].endTime.slice(0, 5)}` : day || "Не выбрано"}</b></span>
+                    <span>Продолжительность <b>{offer ? durationLabel(duration) : "—"}</b></span>
+                    {offer && <span>Тариф <b>{money(offer.price, offer.currency)} / чел. / час</b></span>}
+                </div>
                 <label>Пожелания<textarea className="input" rows={3} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} placeholder="Уровень, возраст, пожелания…"/></label>
-                {offer && <div className="im-price"><span>Полная стоимость занятия</span><b>{selected.length ? money(total, offer.currency) : "—"}</b><span>Бронь (8%, после подтверждения)</span><strong>{selected.length ? money(total * .08, offer.currency) : "—"}</strong></div>}
-                {!offers.length ? <p className="im-empty-note">Инструктор пока не указал услуги. Отправить заявку нельзя.</p> : (!offer || !selected.length) && <p className="help">{!offer && !selected.length ? "Сначала выберите услугу, дату и время." : !offer ? "Выберите услугу." : "Выберите дату и время."}</p>}
+                {offer && <div className="im-price"><span>Полная стоимость занятия</span><b>{money(total, offer.currency)}</b><span>Бронь (8%, после подтверждения)</span><strong>{money(deposit, offer.currency)}</strong></div>}
+                {!offers.length ? <p className="im-empty-note">Инструктор пока не указал услуги. Отправить заявку нельзя.</p> : nextStep && <p className="im-booking-step-hint">{nextStep}</p>}
                 {requiresConfirmation && <p className="im-empty-note">Это время ещё не открыто в расписании. Заявка не гарантирует бронь: дождитесь подтверждения инструктора.</p>}
-                {err && <p className="im-error" role="alert">{err}</p>}
-                <button className="btn btn-primary im-wide" disabled={busy || !offers.length || hoursLoading || !!hoursError} onClick={book}>{busy ? "Отправляем заявку…" : "Отправить заявку инструктору"}</button>
+                {err && <p className="im-error" role={bookingIssue ? undefined : "alert"}>{err}</p>}
+                <button className="btn btn-primary im-wide" disabled={busy || !offers.length} onClick={book}>{busy ? "Отправляем заявку…" : "Отправить заявку инструктору"}</button>
                 <p className="help tiny">Полная стоимость занятия оплачивается инструктору. Бронь оплачивается после принятия заявки.</p>
             </aside>
         </div>
+        <section className="card im-reviews" aria-labelledby="instructor-reviews-heading">
+            <h2 id="instructor-reviews-heading">Отзывы об инструкторе</h2>
+            <div className="im-review-list">
+                {reviews.length ? reviewPage.items.map(r => <article className="im-review" key={r.id}><b>{r.userName || "Ученик"} · {r.rating}/5</b><p>{r.comment}</p></article>) : <p className="help">Пока нет опубликованных отзывов.</p>}
+            </div>
+            <Pagination current={reviewPage.current} total={reviewPage.total} setPage={reviewPage.setPage}/>
+        </section>
     </div>;
 }

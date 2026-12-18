@@ -85,31 +85,61 @@ export function ChatRealtimeProvider({
     setSoundEnabled(next);
     localStorage.setItem("tripzon:notification-sound", next ? "on" : "off");
   }, []);
+  const playSound = useCallback((ctx: AudioContext) => {
+    if (!soundRef.current || ctx !== audio.current || ctx.state !== "running")
+      return;
+    try {
+      const oscillator = ctx.createOscillator(),
+        gain = ctx.createGain(),
+        now = ctx.currentTime;
+      oscillator.type = "sine";
+      oscillator.frequency.setValueAtTime(660, now);
+      oscillator.frequency.setValueAtTime(880, now + 0.11);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+      oscillator.connect(gain);
+      gain.connect(ctx.destination);
+      oscillator.onended = () => {
+        oscillator.disconnect();
+        gain.disconnect();
+      };
+      oscillator.start(now);
+      oscillator.stop(now + 0.27);
+    } catch {
+      /* Audio is not available on this device. */
+    }
+  }, []);
   useEffect(() => {
     if (!isAuthenticated) return;
     const unlock = () => {
       try {
-        if (!audio.current) audio.current = new AudioContext();
-        if (audio.current.state === "suspended")
+        if (!audio.current || audio.current.state === "closed")
+          audio.current = new AudioContext();
+        if (audio.current.state !== "running")
           void audio.current.resume().catch(() => undefined);
       } catch {
-        /* audio unsupported */
+        /* Browser may require a user gesture or block audio. */
       }
     };
-    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("pointerup", unlock);
+    window.addEventListener("touchend", unlock);
     window.addEventListener("keydown", unlock);
+    window.addEventListener("click", unlock);
     return () => {
-      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("pointerup", unlock);
+      window.removeEventListener("touchend", unlock);
       window.removeEventListener("keydown", unlock);
-    };
-  }, [isAuthenticated]);
-  useEffect(
-    () => () => {
-      void audio.current?.close().catch(() => undefined);
+      window.removeEventListener("click", unlock);
+      const ctx = audio.current;
       audio.current = null;
-    },
-    [],
-  );
+      if (ctx && ctx.state !== "closed")
+        void ctx.close().catch(() => undefined);
+    };
+  }, [isAuthenticated, user?.personId]);
+  useEffect(() => {
+    played.current.clear();
+  }, [user?.personId]);
   const notify = useCallback(
     (message: Message) => {
       if (message.senderId === user?.personId || played.current.has(message.id))
@@ -120,26 +150,20 @@ export function ChatRealtimeProvider({
         if (oldest !== undefined) played.current.delete(oldest);
       }
       const ctx = audio.current;
-      if (!soundRef.current || !ctx || ctx.state !== "running") return;
-      try {
-        const oscillator = ctx.createOscillator(),
-          gain = ctx.createGain(),
-          now = ctx.currentTime;
-        oscillator.type = "sine";
-        oscillator.frequency.setValueAtTime(660, now);
-        oscillator.frequency.setValueAtTime(880, now + 0.11);
-        gain.gain.setValueAtTime(0.0001, now);
-        gain.gain.exponentialRampToValueAtTime(0.09, now + 0.025);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
-        oscillator.connect(gain);
-        gain.connect(ctx.destination);
-        oscillator.start(now);
-        oscillator.stop(now + 0.27);
-      } catch {
-        /* audio unavailable */
+      if (!soundRef.current || !ctx || ctx.state === "closed") return;
+      if (ctx.state === "running") {
+        playSound(ctx);
+      } else {
+        const receivedAt = Date.now();
+        void ctx
+          .resume()
+          .then(() => {
+            if (Date.now() - receivedAt < 2000) playSound(ctx);
+          })
+          .catch(() => undefined);
       }
     },
-    [user?.personId],
+    [user?.personId, playSound],
   );
   const refresh = useCallback(async () => {
     const request = ++refreshVersion.current;

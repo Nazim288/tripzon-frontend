@@ -7,9 +7,9 @@ export function WeatherPage() {
       {/* HERO */}
       <section className="hero">
         <div className="card">
-          <h1 style={{ margin: 0, fontSize: 22 }}>Погода в Архызе</h1>
+          <h1 style={{ margin: 0, fontSize: 22 }}>Погода</h1>
           <p className="help" style={{ marginTop: 8 }}>
-            Актуальная погода в курорте Архыз: температура, состояние воздуха и
+            Актуальная погода на курорте: температура, состояние воздуха и
             ветер. Полезно для планирования отдыха, катания и походов.
           </p>
 

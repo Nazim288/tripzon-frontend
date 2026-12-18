@@ -25,6 +25,7 @@ export type AmenityType =
 
 
 export type AccommodationDto = {
+  resortCode?: string;
   id?: number;
   type: AccommodationType;
   name: string;

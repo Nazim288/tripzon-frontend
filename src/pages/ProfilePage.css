@@ -251,3 +251,7 @@
   .profile-identity { text-align: left; }
   .profile-identity-title, .profile-verifications { justify-content: flex-start; }
 }
+
+.order-card h3 a{color:inherit;text-decoration:underline;text-underline-offset:3px}.order-card h3 a:hover{color:var(--accent)}a.profile-nav-item{text-decoration:none}
+
+.profile-nav-item .profile-message-count { margin-left: auto; flex-shrink: 0; width: 26px; height: 26px; padding: 0; border-radius: 50%; }

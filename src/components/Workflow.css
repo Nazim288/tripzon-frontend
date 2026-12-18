@@ -12,3 +12,12 @@
 .tz-compact-booking-actions .chat-global-badge{height:17px;min-width:17px;padding:0 4px;margin-left:3px;font-size:10px}
 .tz-support-closed{display:grid;gap:5px;padding:12px;border:1px solid var(--border,#d9e1e4);border-radius:10px;background:#f1f3f5;color:#46535f}
 .tz-support-closed .btn{justify-self:start;margin-top:5px}
+
+.tz-ticket-item.is-waiting{border-color:#d97706;border-left:4px solid #d97706;background:#fff7e6;color:#78350f}.tz-ticket-item.is-waiting.is-selected{outline:2px solid #d97706;outline-offset:-2px;box-shadow:none}.tz-reschedule{background:var(--surface-soft,#f7f9fa);border:1px solid var(--border,#ddd);border-radius:10px;padding:12px}.tz-reschedule-heading small{color:#526071}.tz-reschedule .tz-reschedule-order-link{font-size:13px;padding:7px 10px;min-height:32px}.tz-reschedule .im-error{color:#9f1239;background:#fff1f2;padding:8px;border-radius:6px}
+
+.tz-pagination{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;margin:16px 0}.tz-page-number{display:inline-flex;align-items:center;gap:6px}.tz-page-number .btn{min-width:40px;padding:8px}.tz-page-info{font-size:12px;color:var(--muted)}
+
+.tz-ticket-list .tz-pagination{gap:4px;margin:6px 0}.tz-ticket-list .tz-pagination .btn{min-width:32px;padding:5px 7px;font-size:12px}
+
+.tz-support-chat-header { flex-wrap: wrap; }
+.tz-support-person > .btn { margin-bottom: 12px; white-space: normal; max-width: 100%; }

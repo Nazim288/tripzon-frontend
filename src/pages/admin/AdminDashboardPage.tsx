@@ -16,7 +16,7 @@ export function AdminDashboardPage() {
     <div className="admin-page">
       <section className="hero">
         <h1>Админка</h1>
-        <p>Управление каталогом Архыза: жильё, активности, кухня, места, события и справочники.</p>
+        <p>Управление каталогом: жильё, активности, кухня, места, события и справочники.</p>
       </section>
 
       <section className="card admin-card">
@@ -28,6 +28,7 @@ export function AdminDashboardPage() {
         </div>
 
         <div className="admin-resource-grid">
+          <Link className="admin-resource-card" to="/admin/resorts"><h3>Курорты</h3><p>Названия и координаты курортов для каталога и карты.</p><span>Открыть →</span></Link>
           {hasRole("SUPER_ADMIN") && (
             <Link className="admin-resource-card" to="/admin/access">
               <h3>Пользователи и права доступа</h3><span className="help">Назначение прав вручную — очереди заявок нет.</span>

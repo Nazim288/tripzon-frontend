@@ -530,3 +530,29 @@
     display: none;
   }
 }
+
+.services-hero--compact { grid-template-columns: 1fr; padding: 28px 32px; }
+.services-hero--compact h1 { font-size: clamp(26px, 3.2vw, 42px); }
+.services-hero--compact .services-hero__content > p { margin-top: 10px; }
+.services-page .services-layout { display: grid; grid-template-rows: auto; height: auto; min-height: 0; overflow: visible; grid-template-columns: minmax(200px, 245px) minmax(0, 1fr); align-items: start; gap: 20px; margin-top: 20px; }
+.services-layout .services-catalog { margin: 0; min-width: 0; }
+.services-sidebar { position: sticky; top: 90px; max-height: calc(100dvh - 106px); overflow: auto; padding: 16px; border: 1px solid var(--border); background: var(--card); border-radius: 14px; }
+.services-sidebar h2 { font-size: 18px; margin: 0 0 10px; }
+.services-sidebar__links { display: grid; gap: 3px; }
+.services-sidebar__links a { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px; border-radius: 8px; color: var(--text); text-decoration: none; font-size: 14px; min-height: 44px; }
+.services-sidebar__links a:hover, .services-sidebar__links a:focus-visible { background: var(--accent-soft); }
+.services-sidebar__filters { border-top: 1px solid var(--border); margin-top: 12px; padding-top: 12px; display: grid; gap: 8px; }
+.services-sidebar__filters label { font-size: 13px; font-weight: 600; }
+.services-sidebar__filters .input { min-width: 0; width: 100%; }
+.services-layout .services-card-grid { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.service-catalog-card h3 a { color: inherit; text-decoration: none; }
+.service-catalog-card h3 a:hover { text-decoration: underline; }
+@media (max-width: 760px) {
+  .services-page { padding-top: 12px; }
+  .services-hero--compact { padding: 18px; }
+  .services-page .services-layout { grid-template-columns: 1fr; gap: 14px; margin-top: 14px; }
+  .services-sidebar { position: static; max-height: none; padding: 12px; }
+  .services-sidebar__links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .services-sidebar__links a { border: 1px solid var(--border); overflow-wrap: anywhere; }
+  .services-layout .services-card-grid { grid-template-columns: 1fr; }
+}

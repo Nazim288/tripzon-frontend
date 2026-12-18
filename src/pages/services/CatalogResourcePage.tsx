@@ -1,5 +1,7 @@
+import { useResort } from "../../api/resort";
+import { Pagination, useListPagination } from "../../components/ListControls";
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import {
   publicCatalogApi,
   type PublicCatalogRecord,
@@ -30,7 +32,10 @@ function primaryTitle(item: PublicCatalogRecord) {
 }
 
 export function CatalogResourcePage() {
+  const { resort, setResortCode } = useResort();
   const { resourceKey } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedId = searchParams.get("item");
   const resource = getPublicServiceResource(resourceKey ?? "accommodation");
   const [items, setItems] = useState<PublicCatalogRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,10 +49,12 @@ export function CatalogResourcePage() {
 
     async function loadItems() {
       setLoading(true);
+      setItems([]);
       setError("");
       try {
-        const data = await publicCatalogApi.getAll(currentResource.path);
+        const data = selectedId ? [await publicCatalogApi.getById(currentResource.path, selectedId)] : await publicCatalogApi.getAll(currentResource.path, resort.code);
         if (!alive) return;
+        if (selectedId && data[0]?.resortCode) setResortCode(data[0].resortCode);
         setItems(data);
       } catch (e: any) {
         if (!alive) return;
@@ -63,13 +70,14 @@ export function CatalogResourcePage() {
     return () => {
       alive = false;
     };
-  }, [resource]);
+  }, [resource, selectedId, resort.code, setResortCode]);
 
   const filtered = useMemo(() => {
     const q = normalize(query);
-    if (!q) return items;
+    const source = selectedId ? items.filter(item => String(item.id) === selectedId) : items;
+    if (!q) return source;
 
-    return items.filter((item) =>
+    return source.filter((item) =>
       [
         item.name,
         item.title,
@@ -89,7 +97,8 @@ export function CatalogResourcePage() {
         .join(" ")
         .includes(q),
     );
-  }, [items, query]);
+  }, [items, query, selectedId]);
+  const pagination = useListPagination(filtered, JSON.stringify([resourceKey, query, selectedId]), 20);
 
   if (!resource) {
     return <Navigate to="/services" replace />;
@@ -108,6 +117,7 @@ export function CatalogResourcePage() {
           </p>
         </div>
 
+        {selectedId && <button className="btn" type="button" onClick={() => { setSearchParams({}); setQuery(""); }}>Показать все варианты</button>}
         <div className="catalog-filter-row">
           <input
             className="input"
@@ -137,13 +147,13 @@ export function CatalogResourcePage() {
 
         {!loading && !error && filtered.length === 0 ? (
           <div className="card" style={{ marginTop: 12 }}>
-            <h3 style={{ marginTop: 0 }}>Пока нет опубликованных карточек</h3>
-            <p className="help">В этом разделе скоро появится информация.</p>
+            <h3 style={{ marginTop: 0 }}>В «{resort.name}» ничего не найдено</h3>
+            <p className="help">Проверьте выбранный населённый пункт в шапке сайта или измените фильтры.</p>
           </div>
         ) : null}
 
         <div className="catalog-list">
-          {filtered.map((item) => {
+          {pagination.items.map((item) => {
             const money = formatMoney(item);
             return (
               <article
@@ -167,12 +177,7 @@ export function CatalogResourcePage() {
                   ) : null}
 
                   <div className="catalog-actions">
-                    <Link
-                      className="btn btn-primary"
-                      to={`/services/accommodation/${item.id}`}
-                    >
-                      Подробнее
-                    </Link>
+                    {item.id != null && !selectedId && <Link className="btn btn-primary" to={`/services/${resource.route}?item=${item.id}`}>Подробнее</Link>}
                     {item.phone ? (
                       <a className="btn" href={`tel:${item.phone}`}>
                         Позвонить
@@ -211,6 +216,7 @@ export function CatalogResourcePage() {
             );
           })}
         </div>
+        <Pagination current={pagination.current} total={pagination.total} setPage={pagination.setPage}/>
       </section>
     </div>
   );

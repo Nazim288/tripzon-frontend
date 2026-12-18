@@ -1,5 +1,7 @@
+import type { ServiceTemplate } from "../types/instructorTariffs";
 import { apiFetch } from "./client";
 export type Instructor = {
+    resortCode?: string;
     id: number;
     type: string;
     directions?: string[];
@@ -22,6 +24,7 @@ export type Instructor = {
     videoUrl?: string;
 };
 export type InstructorProfile = {
+    resortCode?: string;
     id: number;
     personId: number;
     type: string;
@@ -99,6 +102,7 @@ export type InstructorBooking = {
     instructorId: number;
     customerId: number;
     customerName?: string;
+    instructorName?: string;
     serviceOfferId: number;
     serviceName: string;
     activityType?: string;
@@ -136,6 +140,7 @@ export type BookingReview = {
     updatedAt?: string;
 };
 export type InstructorApplicationAdmin = {
+    resortCode?: string;
     instructorId: number;
     personId?: number;
     accountFirstName?: string;
@@ -235,7 +240,7 @@ async function empty(request: Response | Promise<Response>): Promise<void> {
         throw await responseError(r);
 }
 export const instructorApi = {
-    list: (type?: string) => json<Instructor[]>(fetch(`/api/instructors${type ? `?type=${encodeURIComponent(type)}` : ""}`)),
+    list: (type?: string, resortCode = "arkhyz") => json<Instructor[]>(fetch(`/api/instructors?resortCode=${encodeURIComponent(resortCode)}${type ? `&type=${encodeURIComponent(type)}` : ""}`)),
     get: (id: number) => json<Instructor>(fetch(`/api/instructors/${id}`)),
     images: (id: number) => json<any[]>(fetch(`/api/images/INSTRUCTOR/${id}`)),
     services: (id: number) => json<ServiceOffer[]>(fetch(`/api/instructors/${id}/services`)),
@@ -256,6 +261,8 @@ export const instructorApi = {
     addService: (q: ServiceOffer) => json<ServiceOffer>(apiFetch("/api/instructor/me/services", { method: "POST", body: JSON.stringify(q) })),
     updateService: (id: number, q: ServiceOffer) => json<ServiceOffer>(apiFetch(`/api/instructor/me/services/${id}`, { method: "PUT", body: JSON.stringify(q) })),
     deleteService: (id: number) => empty(apiFetch(`/api/instructor/me/services/${id}`, { method: "DELETE" })),
+    saveServiceTemplate: (q: ServiceTemplate, editing: boolean) => json<ServiceOffer[]>(apiFetch("/api/instructor/me/services/templates", { method: editing ? "PUT" : "POST", body: JSON.stringify(q) })),
+    deleteServiceTemplate: (activity: string, type: string) => empty(apiFetch(`/api/instructor/me/services/templates/${encodeURIComponent(activity)}/${encodeURIComponent(type)}`, { method: "DELETE" })),
     mySchedule: () => json<ScheduleSlot[]>(apiFetch("/api/instructor/me/schedule")),
     toggleScheduleRange: (q: ScheduleSlot) => empty(apiFetch("/api/instructor/me/schedule/toggle-range", { method: "POST", body: JSON.stringify(q) })),
     addScheduleRange: (q: ScheduleSlot) => json<ScheduleSlot[]>(apiFetch("/api/instructor/me/schedule/range", { method: "POST", body: JSON.stringify(q) })),
@@ -266,7 +273,7 @@ export const instructorApi = {
         startAt: string;
         participantsCount: number;
         note?: string;
-        hours: number;
+        durationMinutes: number;
     }) => json<InstructorBooking>(apiFetch("/api/instructor-bookings", { method: "POST", body: JSON.stringify(q) })),
     completeBooking: (id: number) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/complete`, { method: "POST" })),
     reportBookingProblem: (id: number, problem: string) => json<InstructorBooking>(apiFetch(`/api/instructor-bookings/${id}/problem`, { method: "POST", body: JSON.stringify({ problem }) })),

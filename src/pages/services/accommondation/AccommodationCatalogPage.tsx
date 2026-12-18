@@ -1,3 +1,4 @@
+import { useResort } from "../../../api/resort";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { publicAccommodationApi } from "../../../api/publicAccommodationApi";
@@ -91,6 +92,11 @@ function pageNumbers(page: number, totalPages: number) {
 }
 
 export function AccommodationCatalogPage() {
+  const { resort } = useResort();
+  return <AccommodationCatalogContent key={resort.code} resortCode={resort.code} resortName={resort.name}/>;
+}
+
+function AccommodationCatalogContent({ resortCode, resortName }: { resortCode: string; resortName: string }) {
   const [items, setItems] = useState<AccommodationDto[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -150,6 +156,7 @@ export function AccommodationCatalogPage() {
 
       try {
         const result = await publicAccommodationApi.search({
+          resortCode,
           page,
           size: PAGE_SIZE,
 
@@ -440,20 +447,7 @@ export function AccommodationCatalogPage() {
           <label className="accommodation-filter-control">
             <span>Район / посёлок</span>
 
-            <select
-              value={district}
-              onChange={(e) => setDistrict(e.target.value)}
-            >
-              <option value="">Любой</option>
-
-              <option value="Посёлок Архыз">Посёлок Архыз</option>
-
-              <option value="Романтик">Романтик</option>
-
-              <option value="Софийская поляна">Софийская поляна</option>
-
-              <option value="Другое">Другое</option>
-            </select>
+            <input value={district} onChange={e => setDistrict(e.target.value)} placeholder="Название района или зоны"/>
           </label>
 
           <label className="accommodation-filter-control">
@@ -547,9 +541,9 @@ export function AccommodationCatalogPage() {
 
           {!loading && !error && items.length === 0 && (
             <div className="accommodation-state">
-              <strong>Ничего не найдено</strong>
+              <strong>Жильё в «{resortName}» не найдено</strong>
 
-              <span>Измените или сбросьте часть фильтров.</span>
+              <span>Проверьте выбранный населённый пункт в шапке сайта или измените фильтры.</span>
 
               <button type="button" onClick={resetFilters}>
                 Сбросить фильтры

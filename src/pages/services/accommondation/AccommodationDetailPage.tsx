@@ -1,3 +1,4 @@
+import { useResort } from "../../../api/resort";
 import "./AccommodationDetailPage.css";
 
 import { useEffect, useMemo, useState } from "react";
@@ -92,6 +93,7 @@ function bookingModeInfo(mode?: AccommodationDto["bookingMode"] | null) {
 }
 
 export function AccommodationDetailPage() {
+  const { setResortCode } = useResort();
   const { id } = useParams();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
@@ -157,6 +159,7 @@ export function AccommodationDetailPage() {
 
         if (!alive) return;
 
+        if (accommodation.resortCode) setResortCode(accommodation.resortCode);
         setItem(accommodation);
         setUnits(unitList);
         setImages(imageList);
@@ -175,7 +178,7 @@ export function AccommodationDetailPage() {
     return () => {
       alive = false;
     };
-  }, [id]);
+  }, [id, setResortCode]);
 
 
   useEffect(() => {

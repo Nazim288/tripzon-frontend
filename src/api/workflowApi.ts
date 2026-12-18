@@ -25,6 +25,7 @@ export const workflowApi = {
     sendSupport: (content: string) => workflowRequest<{id: number}>("/api/v1/support", "POST", { content }),
     replyUserSupport: (id: number, content: string) => workflowRequest<void>(`/api/v1/support/${id}/messages`, "POST", { content }),
     adminTickets: (page: number) => workflowRequest<SupportTicket[]>(`/api/admin/support?page=${page}`),
+    adminTicketPage: (page: number) => workflowRequest<{ items: SupportTicket[]; page: number; totalPages: number; totalElements: number }>(`/api/admin/support/page?page=${page}`),
     supportMessages: (id: number, admin: boolean, afterId = 0) => workflowRequest<SupportMessage[]>(`${admin ? "/api/admin/support" : "/api/v1/support"}/${id}/messages?afterId=${afterId}`),
     supportCard: (id: number) => workflowRequest<SupportCard>(`/api/admin/support/${id}/person`),
     replySupport: (id: number, content: string) => workflowRequest<void>(`/api/admin/support/${id}/reply`, "POST", { content }),

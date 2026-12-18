@@ -1,0 +1,94 @@
+import { workflowRequest } from "./workflowApi";
+
+export type AdminPerson = {
+    id: number;
+    first_name?: string;
+    last_name?: string;
+    middle_name?: string;
+    email: string;
+    phone_number?: string;
+    email_verified: boolean;
+    phone_verified: boolean;
+    birth_date?: string;
+    gender?: string;
+    location?: string;
+    locale?: string;
+    avatar_url?: string;
+    status: string;
+    roles?: string;
+    registered_at: string;
+    instructor_id?: number;
+    public_name?: string;
+    instructor_status?: string;
+    verification_status?: string;
+    instructor_active?: boolean;
+    instructor_profile_created_at?: string;
+    instructor_since?: string;
+    work_area?: string;
+    experience_years?: number;
+    directions?: string;
+    description?: string;
+    languages?: string;
+    rejection_reason?: string;
+    suspension_reason?: string;
+    chats: number;
+    support_tickets: number;
+    favorites: number;
+    reviews_written: number;
+    reviews_received: number;
+    customer_bookings: number;
+    instructor_bookings: number;
+    accommodation_bookings: number;
+    other_orders: number;
+};
+export type AdminHistorySection = "CHATS" | "SUPPORT" | "FAVORITES" | "REVIEWS" | "ORDERS" | "OFFERS";
+export type AdminThreadType = "CHAT" | "SUPPORT";
+export type AdminHistoryRow = {
+    id: number;
+    created_at?: string;
+    title?: string;
+    context_type?: string;
+    context_id?: number;
+    system_channel?: string;
+    participants?: string;
+    message_count?: number;
+    last_message?: string;
+    status?: string;
+    target_type?: string;
+    target_id?: number;
+    target_name?: string;
+    review_role?: string;
+    author_name?: string;
+    rating?: number;
+    comment?: string;
+    is_approved?: boolean;
+    is_blocked?: boolean;
+    moderation_reason?: string;
+    published_at?: string;
+    instructor_booking_id?: number;
+    kind?: string;
+    payment_status?: string;
+    total_amount?: number;
+    currency?: string;
+    start_at?: string;
+    end_at?: string;
+    booking_role?: string;
+    conversation_id?: number;
+    activity_type?: string;
+    name?: string;
+    price?: number;
+    duration_minutes?: number;
+    price_unit?: string;
+    min_participants?: number;
+    max_participants?: number;
+    is_active?: boolean;
+};
+export type AdminMessage = { id: number; sender_id?: number; sender_name?: string; sender_type?: string; message_type?: string; booking_id?: number; content?: string; created_at: string };
+export type AdminPage<T> = { items: T[]; page: number; totalPages: number; totalElements: number };
+
+const root = (id: number) => `/api/admin/users/${id}`;
+export const adminPersonApi = {
+    profile: (id: number) => workflowRequest<AdminPerson>(root(id)),
+    history: (id: number, section: AdminHistorySection, page: number) => workflowRequest<AdminPage<AdminHistoryRow>>(`${root(id)}/history?section=${section}&page=${page}`),
+    messages: (id: number, type: AdminThreadType, threadId: number, page: number) => workflowRequest<AdminPage<AdminMessage>>(`${root(id)}/messages?type=${type}&threadId=${threadId}&page=${page}`)
+};

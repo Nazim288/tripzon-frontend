@@ -1,3 +1,4 @@
+import { Pagination, useListPagination } from "../../components/ListControls";
 import { markAdminViewed } from "../../api/adminRequests";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -7,6 +8,8 @@ export function InstructorReviewsPage() {
     const [disputes, setDisputes] = useState<InstructorBooking[]>([]);
     const [disputeReasons, setDisputeReasons] = useState<Record<number, string>>({});
     const [reviews, setReviews] = useState<BookingReview[]>([]);
+    const reviewPage = useListPagination(reviews);
+    const disputePage = useListPagination(disputes);
     const [reasons, setReasons] = useState<Record<number, string>>({});
     const [busy, setBusy] = useState<number>();
     const [error, setError] = useState("");
@@ -38,7 +41,7 @@ export function InstructorReviewsPage() {
         <p>Проверьте текст на оскорбления, внешние ссылки, рекламу и персональные данные. Обоснованная критика разрешена.</p>
         {error && <p className="im-error" role="alert">{error}</p>}
         {loading ? <p>Загрузка…</p> : reviews.length === 0 ? <p>Нет отзывов на модерации.</p> : null}
-        <div className="order-list">{reviews.map(r => <article className="card instructor-order-card" key={r.id}>
+        <div className="order-list">{reviewPage.items.map(r => <article className="card instructor-order-card" key={r.id}>
             <h3>Отзыв #{r.id} · Занятие #{r.instructorBookingId}</h3>
             <p>{r.targetType === "INSTRUCTOR" ? "Клиент → инструктор" : "Инструктор → ученик"} · {r.userName}</p>
             <b>{r.rating}/5 · {"★".repeat(r.rating)}</b>
@@ -49,9 +52,10 @@ export function InstructorReviewsPage() {
                 <button className="btn" disabled={busy !== undefined || !reasons[r.id]?.trim()} onClick={() => void moderate(r.id, false)}>Отклонить</button>
             </div>
         </article>)}</div>
+        <Pagination current={reviewPage.current} total={reviewPage.total} setPage={reviewPage.setPage}/>
         <h2>Спорные занятия</h2>
         {!disputes.length && <p>Нет спорных занятий.</p>}
-        <div className="order-list">{disputes.map(b => <article className="card instructor-order-card" key={b.id}>
+        <div className="order-list">{disputePage.items.map(b => <article className="card instructor-order-card" key={b.id}>
             <h3>Занятие #{b.id}</h3><p>{b.completionProblem}</p>
             <p>Клиент #{b.customerId} · Инструктор #{b.instructorId}</p>
             <label>Решение<textarea className="input" maxLength={900} value={disputeReasons[b.id] || ""} onChange={e => setDisputeReasons(old => ({ ...old, [b.id]: e.target.value }))}/></label>
@@ -60,5 +64,6 @@ export function InstructorReviewsPage() {
                 <button className="btn" disabled={busy !== undefined || !disputeReasons[b.id]?.trim()} onClick={() => void resolve(b.id, false)}>Вернуть на подтверждение</button>
             </div>
         </article>)}</div>
+        <Pagination current={disputePage.current} total={disputePage.total} setPage={disputePage.setPage}/>
     </div>;
 }

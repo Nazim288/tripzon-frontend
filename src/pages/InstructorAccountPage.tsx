@@ -1,3 +1,5 @@
+import { emptyOffer, groupOffers, groupTemplatesByDirection, lessonTypeName, MAX_HOURLY_PRICE, participantLabel, sizesFor, templateKey, templatePayload, validateOfferDraft, type OfferDraft, type OfferFieldErrors } from "../types/instructorTariffs";
+import { useResort } from "../api/resort";
 import { INSTRUCTOR_DIRECTIONS, getDirections, formatDirections } from "../types/instructorDirections";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -19,7 +21,7 @@ const CANCEL_REASONS = [
 ];
 const timeLabel = (hour: number) => `${String(Math.floor(hour)).padStart(2, "0")}:${hour % 1 ? "30" : "00"}`;
 const hourValue = (value: string) => Number(value.slice(0, 2)) + Number(value.slice(3, 5)) / 60;
-const workIntervals = Array.from({ length: 13 }, (_, i) => 9 + i);
+const workIntervals = Array.from({ length: 26 }, (_, i) => 9 + i / 2);
 const reservedBooking = (b: InstructorBooking) => ["PENDING_PAYMENT", "CONFIRMED"].includes(b.status)
     && (b.status !== "PENDING_PAYMENT" || !b.paymentExpiresAt || Date.parse(b.paymentExpiresAt.slice(0, 19) + "+03:00") > Date.now());
 const resortDay = (offset = 0) => new Date(Date.now() + offset * 86400000).toLocaleDateString("sv-SE", { timeZone: "Europe/Moscow" });
@@ -27,9 +29,8 @@ const initialScheduleDay = () => {
     const date = new URLSearchParams(window.location.search).get("day");
     return date && /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= resortDay() && date <= resortDay(60) && !Number.isNaN(Date.parse(`${date}T12:00:00+03:00`)) ? date : resortDay(1);
 };
-const WORK_AREAS = ["Архыз", "Романтик", "Лунная поляна", "Северный склон", "Южный склон"];
 const EXPERIENCE_OPTIONS = Array.from({ length: 20 }, (_, i) => i + 1);
-const blank: any = { type: "SKI", directions: ["SKI"], publicName: "", profileImageUrl: "", description: "", experienceYears: 1, languages: "Русский", hasOwnEquipment: false, worksWithChildren: false, worksWithBeginners: true, worksWithAdvanced: false, worksWithAmateurs: false, videoUrl: "", workArea: "Архыз", certifications: "" };
+const blank: any = { type: "SKI", directions: ["SKI"], publicName: "", profileImageUrl: "", description: "", experienceYears: 1, languages: "Русский", hasOwnEquipment: false, worksWithChildren: false, worksWithBeginners: true, worksWithAdvanced: false, worksWithAmateurs: false, videoUrl: "", workArea: "", resortCode: "", certifications: "" };
 const blankVerification: any = { legalFirstName: "", legalLastName: "", legalMiddleName: "", passportSeries: "", passportNumber: "", passportIssuedBy: "", taxId: "", licenseNumber: "" };
 type Tab = "home" | "profile" | "services" | "schedule" | "bookings" | "chats" | "work" | "support";
 export function InstructorAccountPage() {
@@ -41,8 +42,17 @@ export function InstructorAccountPage() {
     const [images, setImages] = useState<InstructorImage[]>([]);
     const [servicesLoaded, setServicesLoaded] = useState(false);
     const [tab, setTab] = useState<Tab>((() => { const requested = new URLSearchParams(window.location.search).get("tab"); return (["home", "profile", "services", "schedule", "bookings", "chats", "work", "support"] as Tab[]).includes(requested as Tab) ? requested as Tab : "home"; })()), [offers, setOffers] = useState<ServiceOffer[]>([]), [slots, setSlots] = useState<ScheduleSlot[]>([]), [bookings, setBookings] = useState<InstructorBooking[]>([]);
-    const [of, setOf] = useState<ServiceOffer>({ activityType: "SKI", serviceType: "INDIVIDUAL", priceUnit: "HOUR", name: "Индивидуальное занятие", description: "", price: 5000, currency: "RUB", durationMinutes: 60, minParticipants: 1, maxParticipants: 1, isActive: true });
-    const [editingOffer, setEditingOffer] = useState<number | null>(null);
+    const [of, setOf] = useState<OfferDraft>(emptyOffer);
+    const [offerError, setOfferError] = useState("");
+    const [offerSubmitted, setOfferSubmitted] = useState(false);
+    const offerDirections = getDirections(me || form);
+    const offerErrors: OfferFieldErrors = offerSubmitted ? validateOfferDraft(of, offerDirections) : {};
+    const offerTitle = INSTRUCTOR_DIRECTIONS.find(item => item.value === of.activityType)?.label || "";
+    const templates = groupOffers(offers);
+    const directionTemplates = groupTemplatesByDirection(templates);
+    const [offerBusy, setOfferBusy] = useState(false);
+    const [editingOffer, setEditingOffer] = useState<string | null>(null);
+    const templateExists = (activity: string, type: string) => templates.some(rates => templateKey(rates[0].activityType, rates[0].serviceType) === templateKey(activity, type));
     const [sl, setSl] = useState<ScheduleSlot>({ availableDate: initialScheduleDay(), startTime: "09:00", endTime: "16:00", available: true, isActive: true });
     const [scheduleBusy, setScheduleBusy] = useState(false);
     const [scheduleMonth, setScheduleMonth] = useState(() => initialScheduleDay().slice(0, 7));
@@ -152,7 +162,6 @@ export function InstructorAccountPage() {
                 return;
             }
             setMe(m);
-            setOf(previous => ({ ...previous, activityType: getDirections(m)[0] || "SKI" }));
             setForm({ ...blank, ...m, directions: getDirections(m) });
             setMissing(false);
             try {
@@ -191,6 +200,7 @@ export function InstructorAccountPage() {
     }, [tab, isInstructor]);
     const pending = me?.verificationStatus === "PENDING_VERIFICATION", rejected = me?.verificationStatus === "REJECTED", suspended = me?.verificationStatus === "SUSPENDED";
     async function save(e: FormEvent) { e.preventDefault(); try {
+        if (!form.resortCode) throw new Error("Выберите курорт");
         if (!getDirections(form).length)
             throw new Error("Выберите хотя бы одно направление");
         const creating = missing || !me;
@@ -254,41 +264,94 @@ export function InstructorAccountPage() {
     catch (e: any) {
         setErr(e?.message || "Не удалось удалить фото");
     } }
-    async function addOffer(e: FormEvent) { e.preventDefault(); try {
-        setErr("");
-        if (!getDirections(me || form).includes(of.activityType)) throw new Error("Выберите направление из вашего профиля");
-        if (of.minParticipants < 1 || of.maxParticipants < of.minParticipants)
-            throw new Error("Проверьте количество участников: значение «до» не может быть меньше «от». ");
-        if (of.durationMinutes < 1)
-            throw new Error("Укажите длительность занятия в минутах");
-        if (of.price < 0)
-            throw new Error("Цена не может быть отрицательной");
-        if (editingOffer && of.id) {
-            await instructorApi.updateService(editingOffer, of);
-            setNotice("Услуга обновлена");
-        }
-        else {
-            await instructorApi.addService(of);
-            setNotice("Услуга добавлена");
-        }
-        setOffers(await instructorApi.myServices());
+    function resetOffer() {
         setEditingOffer(null);
-        setOf({ activityType: getDirections(me || form)[0] || "SKI", serviceType: "INDIVIDUAL", priceUnit: "HOUR", name: "Индивидуальное занятие", description: "", price: 5000, currency: "RUB", durationMinutes: 60, minParticipants: 1, maxParticipants: 1, isActive: true });
+        setOf(emptyOffer());
+        setOfferSubmitted(false);
+        setOfferError("");
     }
-    catch (e: any) {
-        setErr(e?.message || "Не удалось сохранить услугу");
-    } }
-    function editOffer(o: ServiceOffer) { setOf({ ...o, name: o.serviceType === "GROUP" ? "Групповое занятие" : "Индивидуальное занятие", durationMinutes: 60, priceUnit: "HOUR", minParticipants: o.serviceType === "GROUP" ? Math.min(10, Math.max(2, o.minParticipants)) : 1, maxParticipants: o.serviceType === "GROUP" ? Math.min(10, Math.max(2, o.maxParticipants)) : 1 }); setEditingOffer(o.id || null); }
+    function updateOffer(patch: Partial<OfferDraft>) {
+        setOf(current => ({ ...current, ...patch }));
+        setOfferError("");
+    }
+    function chooseOfferType(serviceType: "INDIVIDUAL" | "GROUP") {
+        if (of.serviceType !== serviceType) updateOffer({ serviceType, prices: {} });
+    }
+    function setRate(count: number, price: number | "") {
+        setOf(current => ({ ...current, prices: { ...current.prices, [count]: price } }));
+        setOfferError("");
+    }
+    function stepOfferPrice(count: number, direction: 1 | -1) {
+        const price = Number(of.prices[count] || 0);
+        const next = direction === 1 ? (Math.floor(price / 100) + 1) * 100 : (Math.ceil(price / 100) - 1) * 100;
+        setRate(count, Math.min(MAX_HOURLY_PRICE, Math.max(0, next)));
+    }
+    async function addOffer(e: FormEvent) {
+        e.preventDefault();
+        if (offerBusy) return;
+        setErr("");
+        setNotice("");
+        setOfferError("");
+        setOfferSubmitted(true);
+        const errors = validateOfferDraft(of, offerDirections);
+        const first = Object.keys(errors)[0];
+        if (first) {
+            requestAnimationFrame(() => {
+                const input = document.getElementById(`im-offer-${first}`);
+                input?.focus({ preventScroll: true });
+                input?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            });
+            return;
+        }
+        if (!editingOffer && templateExists(of.activityType, of.serviceType)) {
+            setOfferError("Такая услуга уже добавлена. Измените её в списке выше.");
+            return;
+        }
+        try {
+            setOfferBusy(true);
+            await instructorApi.saveServiceTemplate(templatePayload(of), editingOffer !== null);
+            setNotice(editingOffer ? "Услуга обновлена" : "Услуга добавлена");
+            resetOffer();
+            setOffers(await instructorApi.myServices());
+        } catch (e: unknown) {
+            setOfferError(e instanceof Error ? e.message : "Не удалось сохранить услугу");
+        } finally {
+            setOfferBusy(false);
+        }
+    }
+    function editOffer(rates: ServiceOffer[]) {
+        const first = rates[0];
+        setOfferError("");
+        setOfferSubmitted(false);
+        setOf({ activityType: first.activityType, serviceType: first.serviceType, prices: Object.fromEntries(rates.map(rate => [rate.minParticipants, rate.price])) });
+        setEditingOffer(templateKey(first.activityType, first.serviceType));
+        requestAnimationFrame(() => document.querySelector(".im-service-editor")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    }
+    async function deleteTemplate(rates: ServiceOffer[]) {
+        if (offerBusy || !window.confirm("Удалить услугу и все её тарифы? Уже оформленные заказы сохранятся.")) return;
+        const first = rates[0];
+        setOfferBusy(true);
+        setErr("");
+        try {
+            await instructorApi.deleteServiceTemplate(first.activityType, first.serviceType);
+            if (editingOffer === templateKey(first.activityType, first.serviceType)) resetOffer();
+            setOffers(await instructorApi.myServices());
+        } catch (e: unknown) {
+            setErr(e instanceof Error ? e.message : "Не удалось удалить услугу");
+        } finally {
+            setOfferBusy(false);
+        }
+    }
     function occupiedHour(hour: number) {
         const start = Date.parse(`${sl.availableDate}T${timeLabel(hour)}:00+03:00`);
-        const end = start + 3600000;
+        const end = start + 1800000;
         return bookings.some(b => ["PENDING_PAYMENT", "CONFIRMED"].includes(b.status)
             && (b.status !== "PENDING_PAYMENT" || !b.paymentExpiresAt || Date.parse(b.paymentExpiresAt.slice(0, 19) + "+03:00") > Date.now())
             && Date.parse(b.startAt.slice(0, 19) + "+03:00") < end && Date.parse(b.endAt.slice(0, 19) + "+03:00") > start);
     }
     const daySlots = slots.filter(s => s.availableDate === sl.availableDate && s.isActive !== false);
     function hourOpen(hour: number) {
-        return [hour, hour + .5].every(part => daySlots.some(slot => slot.available !== false && slot.startTime.slice(0, 5) <= timeLabel(part) && (slot.endTime.slice(0, 5) === "00:00" || slot.endTime.slice(0, 5) >= timeLabel(part + .5))));
+        return daySlots.some(slot => slot.available !== false && slot.startTime.slice(0, 5) <= timeLabel(hour) && (slot.endTime.slice(0, 5) === "00:00" || slot.endTime.slice(0, 5) >= timeLabel(hour + .5)));
     }
     function chooseScheduleDay(day: string) { setSl(previous => ({ ...previous, availableDate: day })); navigate(`/instructor-account?tab=schedule&day=${day}`, { replace: true }); setErr(""); setNotice(""); }
     function chooseScheduleMonth(month: string) { setScheduleMonth(month); chooseScheduleDay(month === resortDay().slice(0, 7) ? resortDay() : `${month}-01`); }
@@ -331,22 +394,112 @@ export function InstructorAccountPage() {
  {tab === "home" && nextBooking && <section className="card tz-next-booking"><h2>Ближайшее занятие</h2><InstructorBookingCard compact showDate booking={nextBooking} unread={bookingUnread[nextBooking.conversationId || 0] || 0} onSelect={() => openBooking(nextBooking.id)}/></section>}
  {tab === "home" && <section className="card im-account-section"><div className="im-home-profile"><div>{images[0]?.imageUrl ? <img className="im-home-avatar" src={(images.find(i => i.mainImage) || images[0]).imageUrl} alt="Фото инструктора"/> : <div className="im-avatar big">{(me?.publicName || me?.firstName || "И")[0]}</div>}</div><div><span className="im-kicker">ПРОФИЛЬ ИНСТРУКТОРА</span><h2>{me?.publicName || [me?.firstName, me?.lastName].filter(Boolean).join(" ") || "Инструктор"}</h2><p><b>{formatDirections(me)}</b> · стаж {me?.experienceYears ?? "—"} лет · {me?.workArea || "Зона не указана"}</p><p>{me?.description || "Добавьте информацию о себе в разделе «Профиль»."}</p><div className="im-tags">{me?.worksWithBeginners && <span>Начинающие</span>}{me?.worksWithAmateurs && <span>Любители</span>}{me?.worksWithAdvanced && <span>Продвинутые</span>}{me?.worksWithChildren && <span>Дети</span>}</div></div></div>{me?.pendingProfileChange && <div className="im-notice">Изменения профиля №{me.pendingProfileChange.id} находятся на проверке. До решения администратора посетители видят предыдущую подтверждённую версию.</div>}<div className="im-home-actions"><button className="btn" onClick={() => switchTab("profile")}>Изменить профиль</button><button className="btn" onClick={() => switchTab("services")}>Услуги и цены</button><button className="btn" onClick={() => switchTab("schedule")}>Расписание</button><button className="btn btn-primary" onClick={() => switchTab("bookings")}>Заявки ({bookingPage.counts.PENDING_INSTRUCTOR || 0})</button><button className="btn" onClick={() => switchTab("chats")}>Чаты ({unread})</button></div></section>}
  {tab === "profile" && <section className="card im-account-section"><h2>Публичный профиль</h2><p className="help">Имя, фото, стаж, специализация и описание меняются только после проверки администратором.</p><InstructorGallery images={images} upload={addGalleryImage} remove={removeGalleryImage} mainUrl={form.profileImageUrl} selectMain={(url: string) => setForm({ ...form, profileImageUrl: url })} disabled={!!me?.pendingProfileChange}/><ProfileForm form={form} setForm={setForm} save={save} disabled={!!me?.pendingProfileChange}/>{me?.pendingProfileChange && <p className="help">Новый запрос на изменение можно отправить после решения по текущему.</p>}</section>}
- {tab === "services" && <section className="card im-account-section"><h2>Услуги и цены</h2><p className="help">Управляйте опубликованными услугами и ценами за час.</p><div className="im-service-heading"><h3>Мои услуги</h3><span>{offers.length} добавлено</span></div>{!offers.length && <p className="im-empty-note">Услуг пока нет. Добавьте первую ниже.</p>}<div className="im-manage-list im-service-list">{offers.map(o => <div key={o.id}><span><small>{o.activityType === "SKI" ? "Горные лыжи" : (INSTRUCTOR_DIRECTIONS.find(d => d.value === o.activityType)?.label || o.activityType)}</small><b>{o.name}</b><small>Участников: {o.minParticipants}–{o.maxParticipants} · {o.isActive === false ? "Неактивна" : "Активна"}</small></span><strong>{o.price.toLocaleString("ru-RU")} ₽ / час</strong><span className="im-row-actions"><button className="btn" onClick={() => { editOffer(o); document.querySelector(".im-service-editor")?.scrollIntoView({ behavior: "smooth", block: "center" }); }}>Изменить</button><button className="btn" onClick={async () => { if (!window.confirm("Удалить эту услугу?")) return; try { await instructorApi.deleteService(o.id!); setOffers(await instructorApi.myServices()); } catch (e: any) { setErr(e?.message || "Не удалось удалить услугу"); } }}>Удалить</button></span></div>)}</div><div className="im-service-editor"><h3>{editingOffer ? "Редактирование услуги" : "Новая услуга"}</h3><form className="im-form-grid" onSubmit={addOffer}><label>Направление<select className="input" value={of.activityType} onChange={e => setOf({ ...of, activityType: e.target.value })}>{INSTRUCTOR_DIRECTIONS.filter(d => getDirections(me || form).includes(d.value)).map(d => <option key={d.value} value={d.value}>{d.label}</option>)}</select></label><label>Название услуги<select className="input" value={of.serviceType} onChange={e => {
-    const group = e.target.value === "GROUP";
-    setOf({ ...of, serviceType: e.target.value, name: group ? "Групповое занятие" : "Индивидуальное занятие", minParticipants: group ? 2 : 1, maxParticipants: group ? 2 : 1, durationMinutes: 60, priceUnit: "HOUR" });
-}}><option value="INDIVIDUAL">Индивидуальное занятие</option><option value="GROUP">Групповое занятие</option></select></label><label>Цена, ₽<input className="input" type="number" min="0" value={of.price} onChange={e => setOf({ ...of, price: +e.target.value })}/></label><label>Тариф<input className="input" readOnly value="За 1 час"/></label><label>Участников от<select className="input" disabled={of.serviceType !== "GROUP"} value={of.minParticipants} onChange={e => setOf({ ...of, minParticipants: +e.target.value, maxParticipants: Math.max(of.maxParticipants, +e.target.value) })}>{(of.serviceType === "GROUP" ? Array.from({ length: 11 - (2) }, (_, i) => i + (2)) : [1]).map(n => <option key={n} value={n}>{n}</option>)}</select></label><label>Участников до<select className="input" disabled={of.serviceType !== "GROUP"} value={of.maxParticipants} onChange={e => setOf({ ...of, maxParticipants: +e.target.value })}>{(of.serviceType === "GROUP" ? Array.from({ length: 11 - (of.minParticipants) }, (_, i) => i + (of.minParticipants)) : [1]).map(n => <option key={n} value={n}>{n}</option>)}</select></label><button className="btn btn-primary">{editingOffer ? "Обновить услугу" : "Добавить услугу"}</button>{editingOffer && <button type="button" className="btn" onClick={() => setEditingOffer(null)}>Отмена</button>}</form></div></section>}
+ {tab === "services" && <section className="card im-account-section">
+    <h2>Услуги и цены</h2>
+    <p className="help">Для каждого направления можно создать одно индивидуальное и одно групповое занятие. Укажите тариф за одного человека на 1 час. Для 1,5 и 2 часов стоимость рассчитается автоматически.</p>
+    <div className="im-service-heading"><h3>Мои услуги</h3><span>{templates.length} добавлено</span></div>
+    {!templates.length && <p className="im-empty-note">Услуг пока нет. Добавьте первую ниже.</p>}
+    <div className="im-tariff-list">
+        {directionTemplates.map(({ direction, templates: directionRates }) => <section className="im-tariff-direction" key={direction}>
+            <h4>{INSTRUCTOR_DIRECTIONS.find(d => d.value === direction)?.label || direction}</h4>
+            <div className="im-tariff-direction-body">{directionRates.map(rates => {
+                const first = rates[0];
+                return <article className="im-tariff-card" key={templateKey(first.activityType, first.serviceType)}>
+                    <div className="im-row im-tariff-card-header">
+                        <b>{lessonTypeName(first.serviceType)}</b>
+                        <div className="im-row-actions">
+                            <button type="button" className="btn" disabled={offerBusy} onClick={() => editOffer(rates)}>Изменить</button>
+                            <button type="button" className="btn" disabled={offerBusy} onClick={() => deleteTemplate(rates)}>Удалить</button>
+                        </div>
+                    </div>
+                    <div className="im-tariff-rates">{rates.map(rate => <div key={rate.id}>
+                        <span>{participantLabel(rate.minParticipants)}</span>
+                        <strong>{rate.price.toLocaleString("ru-RU")} ₽ / {rate.minParticipants > 1 ? "чел. / " : ""}час</strong>
+                    </div>)}</div>
+                    {first.serviceType === "GROUP" && <p className="help im-tariff-caption">Стоимость за одного человека из группы за 1 час.</p>}
+                </article>;
+            })}</div>
+        </section>)}
+    </div>
+    <div className="im-service-editor">
+        <h3>{editingOffer ? "Редактирование услуги" : "Новая услуга"}</h3>
+        <form className="im-offer-form" onSubmit={addOffer} noValidate>
+            <label className="im-offer-field">Направление
+                <select id="im-offer-activityType" className="input" required disabled={!!editingOffer || offerBusy} aria-invalid={!!offerErrors.activityType} value={of.activityType} onChange={e => updateOffer({ activityType: e.target.value, serviceType: "", prices: {} })}>
+                    <option value="" disabled>Выберите направление</option>
+                    {INSTRUCTOR_DIRECTIONS.filter(d => offerDirections.includes(d.value)).map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
+                </select>
+                {offerErrors.activityType && <small className="im-field-error">{offerErrors.activityType}</small>}
+            </label>
+            <fieldset className="im-offer-field im-offer-type">
+                <legend>Вид занятия</legend>
+                <div className="im-offer-flags">
+                    {(["INDIVIDUAL", "GROUP"] as const).map((value, index) => {
+                        const exists = !!of.activityType && !editingOffer && templateExists(of.activityType, value);
+                        return <label key={value} className={`im-offer-flag ${of.serviceType === value ? "is-selected" : ""} ${offerErrors.serviceType ? "is-invalid" : ""} ${exists ? "is-unavailable" : ""}`}>
+                            <input id={index === 0 ? "im-offer-serviceType" : "im-offer-serviceType-group"} type="radio" name="instructor-offer-type" checked={of.serviceType === value} disabled={!!editingOffer || offerBusy || exists} aria-invalid={!!offerErrors.serviceType} onChange={() => chooseOfferType(value)}/>
+                            <span>{value === "INDIVIDUAL" ? "Индивидуальное" : "Групповое"}{exists && <small>Уже добавлено</small>}</span>
+                        </label>;
+                    })}
+                </div>
+                {offerErrors.serviceType && <small className="im-field-error">{offerErrors.serviceType}</small>}
+            </fieldset>
+            {of.serviceType && <div className="im-offer-field">
+                <b>{of.serviceType === "GROUP" ? "Групповые тарифы" : "Индивидуальный тариф"}</b>
+                <small className="help">{of.serviceType === "GROUP" ? "Укажите цену за одного человека из группы за 1 час. Оставьте поле пустым, если не работаете с группой такой численности." : "1 человек · цена за 1 час."} Шаг цены — 100 ₽.</small>
+                <div className="im-tariff-editor-grid">
+                    {sizesFor(of.serviceType).map(count => {
+                        const price = of.prices[count] ?? "";
+                        const error = offerErrors[`price-${count}`];
+                        const warning = typeof price === "number" && price >= 0 ? price < 500 ? "Цена ниже 500 ₽. Проверьте сумму." : price > 20000 ? "Цена выше 20 000 ₽. Проверьте сумму." : "" : "";
+                        return <div key={count} className="im-tariff-field">
+                            <label htmlFor={`im-offer-price-${count}`}>{participantLabel(count)}</label>
+                            <div className="im-offer-price-stepper">
+                                <button type="button" className="btn" aria-label="Уменьшить цену на 100 рублей" disabled={offerBusy || price === "" || price <= 0} onClick={() => stepOfferPrice(count, -1)}>−</button>
+                                <input id={`im-offer-price-${count}`} className="input" type="number" inputMode="numeric" min="0" max={MAX_HOURLY_PRICE} step="100" disabled={offerBusy} aria-invalid={!!error} value={price} placeholder="₽ / чел." onChange={e => setRate(count, e.target.value === "" ? "" : Number(e.target.value))}/>
+                                <button type="button" className="btn" aria-label="Увеличить цену на 100 рублей" disabled={offerBusy || typeof price === "number" && price >= MAX_HOURLY_PRICE} onClick={() => stepOfferPrice(count, 1)}>+</button>
+                            </div>
+                            {count > 1 && <small className="help im-tariff-field-caption">Цена за одного человека из группы{typeof price === "number" ? `: ${price.toLocaleString("ru-RU")} ₽ / час` : " за 1 час."}</small>}
+                            {typeof price === "number" && price % 100 !== 0 && !error && <small className="help">При сохранении округлите старый тариф до шага 100 ₽.</small>}
+                            {error && <small className="im-field-error" role="alert">{error}</small>}
+                            {warning && <small className="im-price-warning">{warning}</small>}
+                        </div>;
+                    })}
+                </div>
+            </div>}
+            {offerError && <p className="im-error im-offer-error" role="alert">{offerError}</p>}
+            <div className="im-offer-footer">
+                {offerTitle && <strong className="im-offer-title">{offerTitle}{of.serviceType ? ` · ${lessonTypeName(of.serviceType)}` : ""}</strong>}
+                <button type="submit" className="btn btn-primary" disabled={offerBusy}>{offerBusy ? "Сохранение…" : editingOffer ? "Сохранить тарифы" : "Добавить услугу"}</button>
+                {editingOffer && <button type="button" className="btn" disabled={offerBusy} onClick={resetOffer}>Отмена</button>}
+            </div>
+        </form>
+    </div>
+</section>}
  {tab === "schedule" && <section className="card im-account-section">
-    <h2>Расписание</h2><p className="help">Выберите месяц и день. Нажмите на часовой интервал, чтобы изменить его доступность для бронирования. Рабочее время 09:00–22:00 по Архызу.</p>
+    <h2>Расписание</h2><p className="help">Выберите месяц и день. Нажмите на интервал 30 минут или выберите диапазон, чтобы изменить доступность для бронирования. Рабочее время 09:00–22:00 по местному времени (МСК).</p>
     <div className="tz-schedule-overview"><div className="tz-schedule-month"><MonthCalendar month={scheduleMonth} onMonth={chooseScheduleMonth} day={sl.availableDate} onDay={chooseScheduleDay} min={resortDay()} max={resortDay(60)} counts={scheduleCounts} states={scheduleStates}/>
+    <p className="help tz-calendar-count-hint">Число под датой показывает количество бронирований на этот день.</p>
     <div className="tz-calendar-legend"><span className="tz-day-open">Открыто для бронирования</span><span className="tz-day-booked">Есть бронирования</span><span className="tz-day-unset">Расписание не указано</span><span className="tz-day-closed">Закрыто</span></div>{monthError && <p className="im-error">{monthError}</p>}</div>
     <aside className="tz-schedule-agenda"><header><h3>Бронирования</h3><span>{new Date(`${sl.availableDate}T12:00:00+03:00`).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" })}</span></header>
+        <p className="help tz-agenda-hint">Выберите день в календаре, чтобы увидеть бронирования на эту дату.</p>
         {occupiedLoading || occupiedDay !== sl.availableDate && !occupiedError ? <p className="help">Загрузка…</p> : occupiedError ? <p className="help">Не удалось загрузить бронирования.</p> : bookings.filter(reservedBooking).length ? <div className="tz-day-bookings">{bookings.filter(reservedBooking).sort((a, b) => a.startAt.localeCompare(b.startAt)).map(b => <InstructorBookingCard key={b.id} compact booking={b} unread={bookingUnread[b.conversationId || 0] || 0} onSelect={() => openBooking(b.id)}/>)}</div> : <p className="help">Бронирований нет.</p>}
     </aside></div>
     <div className="im-calendar-head tz-calendar-heading"><div><h3>{new Date(`${sl.availableDate}T12:00:00+03:00`).toLocaleDateString("ru-RU", { dateStyle: "full", timeZone: "Europe/Moscow" })}</h3><small>{bookings.some(reservedBooking) ? workIntervals.some(hourOpen) && workIntervals.filter(hourOpen).every(occupiedHour) ? "Все открытые интервалы забронированы" : "Есть бронирования в этот день" : "Выберите доступное время"}</small></div></div>
-    <div className="tz-schedule-presets">{[[9, 22, "Установить весь день"], [9, 16, "Установить дневное время"], [16, 22, "Установить вечернее время"]].map(([start, end, label]) => <div key={String(label)}><button className={presetOpen(Number(start), Number(end)) ? "btn btn-primary" : "btn"} aria-pressed={presetOpen(Number(start), Number(end))} type="button" disabled={scheduleBusy || occupiedLoading || !!occupiedError || occupiedDay !== sl.availableDate} onClick={() => openPreset(Number(start), Number(end))}>{label}</button><small>{timeLabel(Number(start))}–{timeLabel(Number(end))}: повторное нажатие закрывает свободные часы. Брони сохраняются.</small></div>)}</div>
+    <div className="tz-schedule-presets">{[
+        { start: 9, end: 22, label: "весь день" },
+        { start: 9, end: 16, label: "дневное время" },
+        { start: 18, end: 22, label: "вечернее время" },
+    ].map(({ start, end, label }) => {
+        const open = presetOpen(start, end);
+        return <div key={label}>
+            <button className={open ? "btn btn-primary" : "btn"} aria-pressed={open} type="button" disabled={scheduleBusy || occupiedLoading || !!occupiedError || occupiedDay !== sl.availableDate} onClick={() => openPreset(start, end)}>{open ? "Закрыть" : "Открыть"} {label} для бронирования</button>
+            <small>{timeLabel(start)}–{timeLabel(end)}: повторное нажатие закрывает свободные часы. Брони сохраняются.</small>
+        </div>;
+    })}</div>
     <div className="tz-schedule-range">
-        <label>С<select className="input" value={sl.startTime} onChange={e => setSl(previous => ({ ...previous, startTime: e.target.value, endTime: timeLabel(Math.max(hourValue(e.target.value) + 1, hourValue(previous.endTime))) }))}>{workIntervals.map(hour => <option key={hour} value={timeLabel(hour)}>{timeLabel(hour)}</option>)}</select></label>
-        <label>До<select className="input" value={sl.endTime} onChange={e => setSl(previous => ({ ...previous, endTime: e.target.value }))}>{workIntervals.map(hour => hour + 1).filter(hour => hour > hourValue(sl.startTime)).map(hour => <option key={hour} value={timeLabel(hour)}>{timeLabel(hour)}</option>)}</select></label>
+        <label>С<select className="input" value={sl.startTime} onChange={e => setSl(previous => ({ ...previous, startTime: e.target.value, endTime: timeLabel(Math.max(hourValue(e.target.value) + .5, hourValue(previous.endTime))) }))}>{workIntervals.map(hour => <option key={hour} value={timeLabel(hour)}>{timeLabel(hour)}</option>)}</select></label>
+        <label>До<select className="input" value={sl.endTime} onChange={e => setSl(previous => ({ ...previous, endTime: e.target.value }))}>{workIntervals.map(hour => hour + .5).filter(hour => hour > hourValue(sl.startTime)).map(hour => <option key={hour} value={timeLabel(hour)}>{timeLabel(hour)}</option>)}</select></label>
         <button className="btn" type="button" disabled={scheduleBusy || occupiedLoading || !!occupiedError || occupiedDay !== sl.availableDate} onClick={() => openPreset(hourValue(sl.startTime), hourValue(sl.endTime))}>{presetOpen(hourValue(sl.startTime), hourValue(sl.endTime)) ? "Закрыть для бронирования" : "Открыть для бронирования"}</button>
     </div>
     {occupiedError && <p className="im-error" role="alert">{occupiedError}</p>}{occupiedLoading && <p className="help">Проверяем бронирования…</p>}
@@ -355,8 +508,8 @@ export function InstructorAccountPage() {
         const past = Date.parse(`${sl.availableDate}T${timeLabel(h)}:00+03:00`) <= Date.now();
         const state = occupiedHour(h) ? "booked" : past ? "expired" : hourOpen(h) ? "free" : "closed";
         return <button key={h} type="button" className={`im-hour im-hour-${state}`} aria-pressed={state === "free"} title={state === "free" ? "Доступно для бронирования" : state === "closed" ? "Закрыто для бронирования" : state === "booked" ? "Забронировано" : "Прошло"} disabled={scheduleBusy || occupiedLoading || !!occupiedError || occupiedDay !== sl.availableDate || state === "booked" || state === "expired"} onClick={() => {
-            void addRange(h, h + 1);
-        }}><b>{timeLabel(h)}–{timeLabel(h + 1)}</b><small>{{ free: "Доступно", booked: "Забронировано", expired: "Прошло", closed: "Закрыто" }[state]}</small></button>;
+            void addRange(h, h + .5);
+        }}><b>{timeLabel(h)}–{timeLabel(h + .5)}</b><small>{{ free: "Доступно", booked: "Забронировано", expired: "Прошло", closed: "Закрыто" }[state]}</small></button>;
     })}</div>
 
  </section>}
@@ -410,13 +563,14 @@ function CancellationDialog({ booking, reason, onReason, busy, error, close, con
     </dialog>;
 }
 function ProfileForm({ form, setForm, save, disabled = false, submitLabel = "Сохранить и отправить на проверку" }: any) {
+    const { resorts } = useResort();
     return <form className="im-form-grid" onSubmit={save}><div className="span2"><b>Направления обучения</b><div className="im-checks">{INSTRUCTOR_DIRECTIONS.map(x => <label key={x.value}><input type="checkbox" disabled={disabled} checked={getDirections(form).includes(x.value)} onChange={e => {
                 const current = getDirections(form);
                 const directions = e.target.checked ? [...current, x.value] : current.filter(value => value !== x.value);
                 if (!directions.length)
                     return;
                 setForm({ ...form, directions, type: directions.includes(form.type) ? form.type : directions[0] });
-            }}/>{x.label}</label>)}</div><small className="help">Выберите одно или несколько направлений.</small></div><label>Отображаемое имя<input className="input" disabled={disabled} value={form.publicName || ""} onChange={e => setForm({ ...form, publicName: e.target.value })}/></label><label>Стаж<select className="input" disabled={disabled} value={Math.min(Math.max(Number(form.experienceYears) || 1, 1), 20)} onChange={e => setForm({ ...form, experienceYears: +e.target.value })}>{EXPERIENCE_OPTIONS.map(y => <option key={y} value={y}>{y === 20 ? "20+ лет" : `${y} ${y === 1 ? "год" : y < 5 ? "года" : "лет"}`}</option>)}</select></label><LanguagePicker value={form.languages || ""} disabled={disabled} onChange={(languages: string) => setForm({ ...form, languages })}/><label>Зона работы<select className="input" disabled={disabled} value={form.workArea || "Архыз"} onChange={e => setForm({ ...form, workArea: e.target.value })}>{WORK_AREAS.map(x => <option key={x}>{x}</option>)}</select></label><label>Ссылка на видео<input className="input" disabled={disabled} type="url" placeholder="https://…" value={form.videoUrl || ""} onChange={e => setForm({ ...form, videoUrl: e.target.value })}/></label><label className="span2">О себе<textarea className="input" disabled={disabled} rows={5} value={form.description || ""} onChange={e => setForm({ ...form, description: e.target.value })}/></label><label className="span2">Сертификаты и достижения<textarea className="input" disabled={disabled} value={form.certifications || ""} onChange={e => setForm({ ...form, certifications: e.target.value })}/></label><div className="span2"><b>С кем работает</b><div className="im-checks">{[["worksWithBeginners", "Начинающие"], ["worksWithAmateurs", "Любители"], ["worksWithAdvanced", "Продвинутые"], ["worksWithChildren", "Дети"]].map(([k, t]) => <label key={k}><input type="checkbox" disabled={disabled} checked={!!form[k]} onChange={e => setForm({ ...form, [k]: e.target.checked })}/>{t}</label>)}</div></div><button disabled={disabled} className="btn btn-primary">{disabled ? "На проверке у админа" : submitLabel}</button></form>;
+            }}/>{x.label}</label>)}</div><small className="help">Выберите одно или несколько направлений.</small></div><label>Отображаемое имя<input className="input" disabled={disabled} value={form.publicName || ""} onChange={e => setForm({ ...form, publicName: e.target.value })}/></label><label>Стаж<select className="input" disabled={disabled} value={Math.min(Math.max(Number(form.experienceYears) || 1, 1), 20)} onChange={e => setForm({ ...form, experienceYears: +e.target.value })}>{EXPERIENCE_OPTIONS.map(y => <option key={y} value={y}>{y === 20 ? "20+ лет" : `${y} ${y === 1 ? "год" : y < 5 ? "года" : "лет"}`}</option>)}</select></label><LanguagePicker value={form.languages || ""} disabled={disabled} onChange={(languages: string) => setForm({ ...form, languages })}/><label>Курорт<select className="input" required disabled={disabled} value={form.resortCode || ""} onChange={e => setForm({ ...form, resortCode: e.target.value })}><option value="">Выберите курорт</option>{resorts.map(x => <option key={x.code} value={x.code}>{x.name}</option>)}</select></label><label>Зона работы<input className="input" disabled={disabled} value={form.workArea || ""} onChange={e => setForm({ ...form, workArea: e.target.value })} placeholder="Район, склон или место встречи"/></label><label>Ссылка на видео<input className="input" disabled={disabled} type="url" placeholder="https://…" value={form.videoUrl || ""} onChange={e => setForm({ ...form, videoUrl: e.target.value })}/></label><label className="span2">О себе<textarea className="input" disabled={disabled} rows={5} value={form.description || ""} onChange={e => setForm({ ...form, description: e.target.value })}/></label><label className="span2">Сертификаты и достижения<textarea className="input" disabled={disabled} value={form.certifications || ""} onChange={e => setForm({ ...form, certifications: e.target.value })}/></label><div className="span2"><b>С кем работает</b><div className="im-checks">{[["worksWithBeginners", "Начинающие"], ["worksWithAmateurs", "Любители"], ["worksWithAdvanced", "Продвинутые"], ["worksWithChildren", "Дети"]].map(([k, t]) => <label key={k}><input type="checkbox" disabled={disabled} checked={!!form[k]} onChange={e => setForm({ ...form, [k]: e.target.checked })}/>{t}</label>)}</div></div><button disabled={disabled} className="btn btn-primary">{disabled ? "На проверке у админа" : submitLabel}</button></form>;
 }
 function ApplicationForm({ form, setForm, verification, setVerification, save, submit, images, galleryUpload, galleryRemove, hasProfile }: any) { return <><section className="card im-account-section"><h2>1. Публичные данные</h2><InstructorGallery images={images} upload={galleryUpload} remove={galleryRemove} mainUrl={form.profileImageUrl} selectMain={(url: string) => setForm({ ...form, profileImageUrl: url })} disabled={!hasProfile}/>{!hasProfile && <p className="help">Сначала сохраните основные данные заявки. После этого здесь откроется загрузка до 8 фотографий.</p>}<ProfileForm form={form} setForm={setForm} save={save} submitLabel="Сохранить данные заявки"/></section>{hasProfile && <section className="card im-account-section"><h2>2. Данные для проверки</h2><p className="help">Эти данные не публикуются и доступны только администратору.</p><form className="im-form-grid" onSubmit={submit}><label>Имя по документам<input className="input" required value={verification.legalFirstName} onChange={e => setVerification({ ...verification, legalFirstName: e.target.value })}/></label><label>Фамилия<input className="input" required value={verification.legalLastName} onChange={e => setVerification({ ...verification, legalLastName: e.target.value })}/></label><label>Отчество<input className="input" value={verification.legalMiddleName} onChange={e => setVerification({ ...verification, legalMiddleName: e.target.value })}/></label><label>Серия паспорта<input className="input" value={verification.passportSeries} onChange={e => setVerification({ ...verification, passportSeries: e.target.value })}/></label><label>Номер паспорта<input className="input" value={verification.passportNumber} onChange={e => setVerification({ ...verification, passportNumber: e.target.value })}/></label><label>Лицензия / удостоверение<input className="input" value={verification.licenseNumber} onChange={e => setVerification({ ...verification, licenseNumber: e.target.value })}/></label><button className="btn btn-primary">Отправить заявку администратору</button></form></section>}</>; }
 function InstructorGallery({ images, upload, remove, mainUrl, selectMain, disabled = false }: any) { return <div><div className="im-section-title"><div><b>Фотографии</b><small> До 8 фото. Выберите главное фото и сохраните профиль.</small></div><strong>{images.length}/8</strong></div><div className="im-gallery">{images.map((img: any) => <div className="im-gallery-item" key={img.id}><img src={img.imageUrl} alt={img.altText || "Фото инструктора"}/>{(mainUrl ? mainUrl === img.imageUrl : img.mainImage) ? <span>Главное фото</span> : !disabled && <button type="button" className="btn im-gallery-main" onClick={() => selectMain(img.imageUrl)}>Сделать главной</button>}{!disabled && <button type="button" className="btn im-gallery-remove" aria-label="Удалить фото" onClick={() => remove(img.id)}>×</button>}</div>)}{images.length < 8 && !disabled ? <label className="im-gallery-add">+ Добавить фото<input hidden type="file" accept="image/*" onChange={e => upload(e.target.files?.[0])}/></label> : null}</div></div>; }

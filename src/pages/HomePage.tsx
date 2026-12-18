@@ -1,3 +1,5 @@
+import { useResort } from "../api/resort";
+import { useResortMap } from "../api/resortMap";
 /**
  * HomePage.tsx
  *
@@ -36,19 +38,6 @@ type PromoSlide = {
   secondaryText?: string;
 };
 
-type Poi = {
-  name: string;
-  type: "building" | "sight";
-  desc?: string;
-  lat: number;
-  lng: number;
-};
-
-type Track = {
-  name: string;
-  desc?: string;
-  points: [number, number][];
-};
 
 /* ============================
    🧠 Хук: безопасный setInterval
@@ -86,7 +75,7 @@ export function PromoBanner() {
     () => [
       {
         tag: "Каталог",
-        title: "Отдых в Архызе",
+        title: "Отдых",
         text: "Жильё, активности, маршруты, кухня и полезная информация для поездки в горы.",
         imageUrl: promo1,
         ctaTo: "/services",
@@ -96,7 +85,7 @@ export function PromoBanner() {
       },
       {
         tag: "Жильё",
-        title: "Жильё в Архызе",
+        title: "Жильё",
         text: "Отели, гостевые дома, домики, комнаты и апартаменты рядом с курортом.",
         imageUrl: promo2,
         ctaTo: "/services/accommodation",
@@ -335,7 +324,7 @@ export function HomePage() {
         {/* HERO — обычный блок с карточкой (без фоновой картинки) */}
         <section className="hero">
           <div className="card">
-            <p className="help">Горный курорт • Архыз • сервис бронирования</p>
+            <p className="help">Сервис бронирования отдыха</p>
 
             <h1>Бронирование услуг и отдыха в горах</h1>
 
@@ -402,7 +391,7 @@ export function HomePage() {
             <PopularCard
               title="Жильё"
               meta="Жильё"
-              desc="Отели, домики, комнаты и апартаменты для отдыха в Архызе."
+              desc="Отели, домики, комнаты и апартаменты для отдыха."
             />
             <PopularCard
               title="Удобное планирование"
@@ -411,7 +400,7 @@ export function HomePage() {
             />
             <PopularCard
               title="Разделы каталога"
-              meta="Архыз"
+              meta="Курорты"
               desc="Кухня, прокат, транспорт, события, трассы и интересные места."
             />
           </div>
@@ -454,7 +443,7 @@ export function HomePage() {
               }}
             >
               <div>
-                <h2 style={{ marginTop: 0, fontSize: 22 }}>Карта Архыза</h2>
+                <h2 style={{ marginTop: 0, fontSize: 22 }}>Карта</h2>
                 <p className="help" style={{ marginTop: 6 }}>
                   Превью карты (можно двигать). Полная версия — на отдельной
                   вкладке.
@@ -537,7 +526,7 @@ export function HomePage() {
               Часто задаваемые вопросы
             </h2>
             <p className="help" style={{ marginTop: 6 }}>
-              Ответы на популярные вопросы по бронированию и отдыху в Архызе.
+              Ответы на популярные вопросы по бронированию и отдыху.
             </p>
 
             <div className="faq">
@@ -638,66 +627,7 @@ function Step({ n, title, desc }: { n: string; title: string; desc: string }) {
    - содержит трек (polyline)
    ============================ */
 function ArkhyzMapPreview() {
-  const center: [number, number] = [43.56, 41.28];
-
-  // Точки интереса (пример)
-  const pois: Poi[] = [
-    {
-      name: "Инфоцентр",
-      type: "building",
-      desc: "Пример точки",
-      lat: 43.561,
-      lng: 41.284,
-    },
-    {
-      name: "Прокат",
-      type: "building",
-      desc: "Пример точки",
-      lat: 43.559,
-      lng: 41.281,
-    },
-    {
-      name: "Смотровая",
-      type: "sight",
-      desc: "Пример точки",
-      lat: 43.566,
-      lng: 41.275,
-    },
-  ];
-
-  // Треки/маршруты (пример)
-  const tracks: Track[] = [
-    {
-      name: "Трасса №1 (пример)",
-      desc: "Учебная",
-      points: [
-        [43.568, 41.275],
-        [43.565, 41.278],
-        [43.561, 41.282],
-      ],
-    },
-  ];
-
-  return (
-    <YandexMap
-      center={center}
-      zoom={13}
-      markers={pois.map((p) => ({
-        id: p.name,
-        lat: p.lat,
-        lng: p.lng,
-        title: p.name,
-        description: p.desc,
-        emoji: p.type === "building" ? "🏢" : "⭐",
-      }))}
-      lines={tracks.map((t) => ({
-        id: t.name,
-        points: t.points,
-        title: t.name,
-        color: "#0f5c4d",
-        width: 4,
-      }))}
-      style={{ height: "100%", width: "100%" }}
-    />
-  );
+  const { resort } = useResort();
+  const { markers } = useResortMap(resort.code);
+  return <YandexMap key={resort.code} center={[resort.latitude, resort.longitude]} zoom={13} markers={markers} style={{ height: "100%", width: "100%" }}/>;
 }

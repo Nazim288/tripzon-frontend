@@ -19,7 +19,7 @@ export function ContactsPage() {
           <div className="card">
             <h3 style={{ marginTop: 0 }}>Контактная информация</h3>
 
-            <p className="help">📍 Курорт Архыз, Карачаево-Черкесия</p>
+            <p className="help">📍 Россия</p>
             {supportEmail && (
               <p className="help">📧 Email: <a href={`mailto:${supportEmail}`}>{supportEmail}</a></p>
             )}

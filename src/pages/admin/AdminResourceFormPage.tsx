@@ -1,3 +1,4 @@
+import { useResort } from "../../api/resort";
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { adminCrudApi, type AdminRecord } from "../../api/adminCrudApi";
@@ -354,8 +355,8 @@ type AddressParts = {
 const DEFAULT_ADDRESS_PARTS: AddressParts = {
   country: RUSSIA,
   region: KCHR_REGION,
-  district: "Зеленчукский район",
-  locality: "Архыз",
+  district: "",
+  locality: "",
   area: "",
   street: "",
   houseNumber: "",
@@ -386,6 +387,7 @@ function buildAddress(parts: AddressParts) {
 export function AdminResourceFormPage() {
   const { resourceKey, id } = useParams();
   const config = getAdminResource(resourceKey);
+  const { resort, resorts } = useResort();
   const navigate = useNavigate();
   const isEdit = Boolean(id && id !== "new");
 
@@ -404,9 +406,9 @@ export function AdminResourceFormPage() {
     if (!config) return;
     const activeConfig = config;
 
-    setForm(createInitialForm(activeConfig));
+    setForm({ ...createInitialForm(activeConfig), ...(activeConfig.fields.some(field => field.name === "resortCode") ? { resortCode: resort.code } : {}) });
     if (activeConfig.path === "accommodations" && !isEdit) {
-      setAddressParts(DEFAULT_ADDRESS_PARTS);
+      setAddressParts({ ...DEFAULT_ADDRESS_PARTS, locality: resort.name, district: resort.code === "arkhyz" ? "Зеленчукский район" : resort.code === "dombay" ? "Карачаевский городской округ" : "" });
     }
 
     if (!isEdit || !id) {
@@ -471,6 +473,10 @@ export function AdminResourceFormPage() {
       ...prev,
       [name]: value,
     }));
+    if (name === "resortCode" && !isEdit && config?.path === "accommodations") {
+      const selected = resorts.find(item => item.code === value);
+      if (selected) setAddressParts({ ...DEFAULT_ADDRESS_PARTS, locality: selected.name, district: selected.code === "arkhyz" ? "Зеленчукский район" : selected.code === "dombay" ? "Карачаевский городской округ" : "" });
+    }
 
     setFieldErrors((prev) => {
       if (!prev[name]) return prev;
@@ -688,7 +694,7 @@ export function AdminResourceFormPage() {
                   >
                     {field.type === "boolean" ? null : <span>{field.label}</span>}
                     {renderField(
-                      field,
+                      field.name === "resortCode" ? { ...field, options: resorts.map(item => ({ value: item.code, label: item.name })) } : field,
                       form[field.name] ?? emptyValue(field),
                       handleChange,
                       Boolean(fieldError),

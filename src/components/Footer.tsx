@@ -34,7 +34,7 @@ export function Footer() {
 
         <div className="footer-col">
           <div className="footer-title">Контакты</div>
-          <div className="footer-text">📍 Архыз, Россия</div>
+          <div className="footer-text">📍 Россия</div>
           {supportEmail && (
             <div className="footer-text">✉ <a href={`mailto:${supportEmail}`}>{supportEmail}</a></div>
           )}

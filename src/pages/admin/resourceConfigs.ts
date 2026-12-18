@@ -143,8 +143,11 @@ function resource(
     newPath: `/admin/${path}/new`,
     editPath: (id) => `/admin/${path}/${id}`,
     nameField,
-    fields,
-    listColumns,
+    fields: ["accommodations", "instructors", "rental-points", "food-places", "activities", "ski-slopes", "places", "transport-services", "events", "info-articles"].includes(path)
+      ? [{ name: "resortCode", label: "Курорт", type: "select", required: true, section: "Основное" }, ...fields]
+      : fields,
+    listColumns: ["accommodations", "instructors", "rental-points", "food-places", "activities", "ski-slopes", "places", "transport-services", "events", "info-articles"].includes(path)
+      ? [...listColumns, "resortCode"] : listColumns,
   };
 }
 

@@ -2,6 +2,9 @@ import { apiFetch } from "./client";
 
 export type PublicCatalogRecord = Record<string, unknown> & {
   id?: number;
+  resortCode?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   name?: string | null;
   title?: string | null;
   description?: string | null;
@@ -36,8 +39,8 @@ async function readJson<T>(response: Response): Promise<T> {
 }
 
 export const publicCatalogApi = {
-  async getAll(path: string): Promise<PublicCatalogRecord[]> {
-    const response = await apiFetch(`/api/${path}`);
+  async getAll(path: string, resortCode = "arkhyz"): Promise<PublicCatalogRecord[]> {
+    const response = await apiFetch(`/api/${path}?resortCode=${encodeURIComponent(resortCode)}`);
     return readJson<PublicCatalogRecord[]>(response);
   },
 

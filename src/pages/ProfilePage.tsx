@@ -3,13 +3,13 @@ import { NotificationSettingsPanel } from "../components/NotificationSettingsPan
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { FiBell, FiBriefcase, FiChevronRight, FiHelpCircle, FiVolume2, FiVolumeX, FiBookOpen, FiHeart, FiMapPin, FiCalendar, FiCheck, FiAlertCircle, FiUser, FiCamera } from "react-icons/fi";
+import { FiBell, FiBriefcase, FiChevronRight, FiHelpCircle, FiVolume2, FiVolumeX, FiBookOpen, FiHeart, FiMapPin, FiCalendar, FiCheck, FiAlertCircle, FiUser, FiCamera, FiMessageCircle } from "react-icons/fi";
 import { BookingCompletionActions, bookingStatusLabel, paymentStatusLabel, bookingTime } from "../components/BookingCompletionActions";
 import { instructorApi } from "../api/instructorMarketplaceApi";
 import { accountApi } from "../api/accountApi";
 import { authApi } from "../api/authApi";
 import { useHistoryPage } from "../components/useHistoryPage";
-import { BookingFilters, Pagination } from "../components/ListControls";
+import { BookingFilters, Pagination, useListPagination } from "../components/ListControls";
 import { useChatRealtime } from "../api/chatRealtime";
 import type {
   AccountProfile,
@@ -61,8 +61,9 @@ const paymentStatusLabels: Record<string, string> = {
   PARTIALLY_REFUNDED: "Частичный возврат",
 };
 
-const sectionItems: Array<{ id: ProfileSection; title: string; icon: string }> = [
+const sectionItems: Array<{ id: ProfileSection | "messages"; title: string; icon: string }> = [
   { id: "overview", title: "Мой профиль", icon: "⌂" },
+  { id: "messages", title: "Сообщения", icon: "✉" },
   { id: "personal", title: "Личные данные", icon: "◉" },
   { id: "orders", title: "Мои заказы", icon: "▣" },
   { id: "favorites", title: "Избранное", icon: "♡" },
@@ -144,11 +145,11 @@ function favoriteLink(item: FavoriteResponse) {
   if (item.targetType === "INSTRUCTOR") return `/services/instructors/${item.targetId}`;
   if (item.targetType === "ACCOMMODATION") return `/services/accommodation/${item.targetId}`;
   const resource = resourceMap[item.targetType];
-  return resource ? `/services/${resource}` : "/services";
+  return resource ? `/services/${resource}?item=${item.targetId}` : "/services";
 }
 
 export function ProfilePage() {
-  const { soundEnabled, toggleSound } = useChatRealtime();
+  const { soundEnabled, toggleSound, unreadCount } = useChatRealtime();
   const location = useLocation();
   const { isAdmin, logout } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -159,6 +160,7 @@ export function ProfilePage() {
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
   const [favorites, setFavorites] = useState<FavoriteResponse[]>([]);
   const [orderFilter, setOrderFilter] = useState("ALL");
+  const [orderType, setOrderType] = useState("INSTRUCTOR");
   const [favoriteFilter, setFavoriteFilter] = useState<"ALL" | FavoriteTargetType>("ALL");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -215,8 +217,12 @@ export function ProfilePage() {
   const [requestedOrderPage, setRequestedOrderPage] = useState(0);
   const [targetBooking, setTargetBooking] = useState(() => Number(window.location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined);
   const targetScrolled = useRef(false);
-  const history = useHistoryPage(false, true, orderFilter, requestedOrderPage, targetBooking);
+  const history = useHistoryPage(false, true, orderFilter, requestedOrderPage, targetBooking, orderType);
   const orderPage = history.data;
+  useEffect(() => {
+    const id = Number(location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined;
+    if (id) { setOrderType("INSTRUCTOR"); setOrderFilter("ALL"); setTargetBooking(id); targetScrolled.current = false; }
+  }, [location.hash, location.search]);
   const setOrderPage = (page: number) => { setTargetBooking(undefined); setRequestedOrderPage(page); };
   useEffect(() => {
     if (section === "orders" && targetBooking && !targetScrolled.current && !history.loading) {
@@ -229,6 +235,7 @@ export function ProfilePage() {
     () => (favoriteFilter === "ALL" ? favorites : favorites.filter((item) => item.targetType === favoriteFilter)),
     [favorites, favoriteFilter],
   );
+  const favoritePage = useListPagination(filteredFavorites, favoriteFilter, 20);
 
   function resetSecurityForms() {
     setEmailStep("request");
@@ -522,13 +529,16 @@ export function ProfilePage() {
       <div className="profile-layout">
         <aside className="profile-sidebar">
           <nav className="profile-nav" aria-label="Навигация личного кабинета">
-            {sectionItems.map((item) => (
+            {sectionItems.map((item) => {
+              if (item.id === "messages") return <Link key={item.id} to="/chats" className="profile-nav-item"><FiMessageCircle className="profile-nav-icon" aria-hidden="true"/>{item.title}{unreadCount > 0 && <span className="chat-global-badge profile-message-count" aria-label={`Непрочитанных сообщений: ${unreadCount}`}>{unreadCount > 99 ? "99+" : unreadCount}</span>}</Link>;
+              const id = item.id;
+              return (
               <button
                 type="button"
                 key={item.id}
                 className={section === item.id || item.id === "settings" && ["notifications", "instructor"].includes(section) ? "profile-nav-item is-active" : "profile-nav-item"}
                 onClick={() => {
-                  setSection(item.id);
+                  setSection(id);
                   setError(null);
                   setNotice(null);
                 }}
@@ -536,10 +546,10 @@ export function ProfilePage() {
                 <span className="profile-nav-icon">{item.icon}</span>
                 {item.title}
                 {item.id === "settings" && instructorStatus && ["REJECTED","SUSPENDED"].includes(instructorStatus) ? <span className="profile-nav-count">!</span> : null}
-                {item.id === "orders" && (orderPage.counts.ALL || 0) > 0 ? <span className="profile-nav-count">{orderPage.counts.ALL || 0}</span> : null}
+                {item.id === "orders" && (orderPage.counts.TOTAL_ALL_TYPES || 0) > 0 && <span className="profile-nav-count">{orderPage.counts.TOTAL_ALL_TYPES}</span>}
                 {item.id === "favorites" && favorites.length > 0 ? <span className="profile-nav-count">{favorites.length}</span> : null}
               </button>
-            ))}
+            ); })}
             {profile.roles?.some(r => r.replace(/^ROLE_/, "") === "INSTRUCTOR") && <Link to="/instructor-account" className="profile-nav-item profile-nav-cabinet"><FiBookOpen size={20}/> Кабинет инструктора <FiChevronRight className="profile-nav-arrow" size={15}/></Link>}
           </nav>
 
@@ -645,16 +655,17 @@ export function ProfilePage() {
             <section className="profile-panel">
               <div className="profile-panel-heading profile-panel-heading-row">
                 <div><span className="profile-section-kicker">История</span><h2>Мои заказы</h2><p>Все заявки, бронирования и покупки Tripzon.</p></div>
-                <span className="profile-total-label">Всего: {orderPage.counts.ALL || 0}</span>
+                <span className="profile-total-label">В разделе: {orderPage.counts.ALL || 0}</span>
               </div>
 
-              <BookingFilters value={orderFilter} onChange={value => { setOrderFilter(value); setOrderPage(0); }}/>
+              <div className="tz-filter-row" aria-label="Тип услуги">{[["INSTRUCTOR", "Инструкторы"], ["ACCOMMODATION", "Жильё"], ["ACTIVITY", "Активности"], ["OTHER", "Другие услуги"]].map(([value, label]) => <button key={value} type="button" className={`btn ${orderType === value ? "btn-primary" : ""}`} aria-pressed={orderType === value} onClick={() => { setOrderType(value); setOrderFilter("ALL"); setOrderPage(0); }}>{label} ({orderPage.counts[`TYPE_${value}`] || 0})</button>)}</div>
+              <BookingFilters general={orderType !== "INSTRUCTOR"} value={orderFilter} onChange={value => { setOrderFilter(value); setOrderPage(0); }}/>
               {history.error && <p className="im-error" role="alert">{history.error}</p>}
               {history.loading ? <p>Загрузка заказов…</p> : !orderPage.items.length ? <div className="profile-empty"><h3>Заказов по этому фильтру нет</h3><Link to="/services" className="btn">Перейти в каталог</Link></div> : <div className="order-list">
                 {orderPage.items.map(item => {
                   if (item.kind === "booking") { const b = item.booking; return <article id={`booking-${b.id}`} className={`order-card instructor-order-card tz-booking-${b.status.toLowerCase()}`} key={`instructor-${b.id}`}>
                   <div className="order-card-top">
-                    <div><h3 className="instructor-order-title">Занятие с инструктором #{b.id}</h3><b>{b.serviceName}</b><p>{bookingTime(b.startAt)} — {bookingTime(b.endAt)}</p></div>
+                    <div><h3 className="instructor-order-title"><Link to={`/services/instructors/${b.instructorId}`}>{b.instructorName || `Инструктор #${b.instructorId}`}</Link></h3><b>{b.serviceName} · заявка #{b.id}</b><p>{bookingTime(b.startAt)} — {bookingTime(b.endAt)}</p></div>
                     <div className="order-statuses"><span className={`status-badge booking-status-${b.status.toLowerCase()}`}>{bookingStatusLabel(b.status)}</span><span className="payment-badge">{paymentStatusLabel(b.paymentStatus)}</span></div>{b.cancellationReason && <p className="help">Причина отмены: {b.cancellationReason}</p>}
                   </div>
                   <div className="order-card-details">
@@ -671,7 +682,7 @@ export function ProfilePage() {
                 </article>; }
                   const order = item.order; return <article className="order-card" key={`order-${order.id}`}>
                       <div className="order-card-top">
-                        <div><span className="order-number">Заказ {order.orderNumber}</span><h3>{order.title}</h3><p>{formatDateTime(order.createdAt)}</p></div>
+                        <div><span className="order-number">Заказ {order.orderNumber}</span><h3>{order.targetId != null && order.targetType === "ACCOMMODATION" ? <Link to={`/services/accommodation/${order.targetId}`}>{order.title}</Link> : order.targetId != null && order.targetType === "INSTRUCTOR" ? <Link to={`/services/instructors/${order.targetId}`}>{order.title}</Link> : order.targetId != null && order.targetType === "ACTIVITY" ? <Link to={`/services/activities?item=${order.targetId}`}>{order.title}</Link> : order.title}</h3><p>{formatDateTime(order.createdAt)}</p></div>
                         <div className="order-statuses"><span className={`status-badge status-${order.status.toLowerCase()}`}>{orderStatusLabels[order.status] ?? order.status}</span><span className={`payment-badge payment-${order.paymentStatus.toLowerCase()}`}>{paymentStatusLabels[order.paymentStatus] ?? order.paymentStatus}</span></div>
                       </div>
                       <div className="order-card-details">
@@ -705,7 +716,7 @@ export function ProfilePage() {
                 <div className="profile-empty"><div className="profile-empty-icon">♡</div><h3>Здесь пока пусто</h3><p>Отмечайте понравившиеся места и услуги сердечком — они будут храниться здесь.</p><Link to="/services" className="btn btn-primary">Найти интересное</Link></div>
               ) : (
                 <div className="favorite-grid">
-                  {filteredFavorites.map((item) => (
+                  {favoritePage.items.map((item) => (
                     <article className="favorite-card" key={item.id}>
                       <Link to={favoriteLink(item)} className="favorite-image-wrap">
                         <img src={item.imageUrl || avatarDefault} alt={item.name} className={!item.imageUrl ? "is-placeholder" : ""} />
@@ -716,6 +727,7 @@ export function ProfilePage() {
                   ))}
                 </div>
               )}
+              <Pagination current={favoritePage.current} total={favoritePage.total} setPage={favoritePage.setPage}/>
             </section>
           ) : null}
 

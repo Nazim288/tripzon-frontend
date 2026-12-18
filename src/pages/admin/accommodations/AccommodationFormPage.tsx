@@ -265,7 +265,7 @@ export function AccommodationFormPage() {
     <div className="admin-page">
       <section className="hero">
         <h1>{isEdit ? "Редактировать жильё" : "Добавить жильё"}</h1>
-        <p>Заполни карточку объекта размещения для каталога Архыза.</p>
+        <p>Заполни карточку объекта размещения для каталога.</p>
       </section>
 
       <form className="card admin-card admin-form" onSubmit={handleSubmit}>
