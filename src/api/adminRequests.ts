@@ -4,6 +4,9 @@ import { workflowRequest } from "./workflowApi";
 export type AdminCategory = "applications" | "changes" | "reviews" | "disputes" | "support";
 export type AdminCounts = Partial<Record<AdminCategory, { pending: number; unread: number }>>;
 const updated = "tripzon:admin-requests-updated";
+export function refreshAdminRequests() {
+    window.dispatchEvent(new Event(updated));
+}
 export async function markAdminViewed(category: AdminCategory, ids: number[], lastMessageId?: number) {
     if (!ids.length) return;
     try {

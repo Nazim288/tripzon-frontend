@@ -556,3 +556,9 @@
   .services-sidebar__links a { border: 1px solid var(--border); overflow-wrap: anywhere; }
   .services-layout .services-card-grid { grid-template-columns: 1fr; }
 }
+
+@media (max-width: 760px) {
+  .services-page { padding: 12px 0 24px; }
+  .services-sidebar__links a { min-height: 36px; padding: 7px 8px; font-size: 13px; }
+  .service-catalog-card__body { min-width: 0; }
+}

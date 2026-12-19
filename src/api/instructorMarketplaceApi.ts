@@ -1,5 +1,5 @@
 import type { ServiceTemplate } from "../types/instructorTariffs";
-import { apiFetch } from "./client";
+import { apiFetch, fetchWithTimeout } from "./client";
 export type Instructor = {
     resortCode?: string;
     id: number;
@@ -69,6 +69,7 @@ export type InstructorProfileChange = {
     instructorName?: string;
     status: string;
     requestedProfile: any;
+    currentProfile?: any;
     adminReason?: string;
     currentImages?: InstructorImage[];
     pendingImages?: InstructorImage[];
@@ -240,21 +241,21 @@ async function empty(request: Response | Promise<Response>): Promise<void> {
         throw await responseError(r);
 }
 export const instructorApi = {
-    list: (type?: string, resortCode = "arkhyz") => json<Instructor[]>(fetch(`/api/instructors?resortCode=${encodeURIComponent(resortCode)}${type ? `&type=${encodeURIComponent(type)}` : ""}`)),
-    get: (id: number) => json<Instructor>(fetch(`/api/instructors/${id}`)),
-    images: (id: number) => json<any[]>(fetch(`/api/images/INSTRUCTOR/${id}`)),
-    services: (id: number) => json<ServiceOffer[]>(fetch(`/api/instructors/${id}/services`)),
-    availability: (id: number, date: string) => json<{ startTime: string; endTime: string; state: "OPEN" | "REQUEST" | "BOOKED" | "CLOSED" | "PAST" }[]>(fetch(`/api/instructors/${id}/availability?date=${encodeURIComponent(date)}`)),
+    list: (type?: string, resortCode = "arkhyz") => json<Instructor[]>(fetchWithTimeout(`/api/instructors?resortCode=${encodeURIComponent(resortCode)}${type ? `&type=${encodeURIComponent(type)}` : ""}`)),
+    get: (id: number) => json<Instructor>(fetchWithTimeout(`/api/instructors/${id}`)),
+    images: (id: number) => json<any[]>(fetchWithTimeout(`/api/images/INSTRUCTOR/${id}`)),
+    services: (id: number) => json<ServiceOffer[]>(fetchWithTimeout(`/api/instructors/${id}/services`)),
+    availability: (id: number, date: string) => json<{ startTime: string; endTime: string; state: "OPEN" | "REQUEST" | "BOOKED" | "CLOSED" | "PAST" }[]>(fetchWithTimeout(`/api/instructors/${id}/availability?date=${encodeURIComponent(date)}`)),
     calendar: (month: string) => json<InstructorBooking[]>(apiFetch(`/api/instructor-bookings/instructor/calendar?month=${encodeURIComponent(month + "-01")}`)),
-    schedule: (id: number, date?: string) => json<ScheduleSlot[]>(fetch(`/api/instructors/${id}/schedule${date ? `?date=${date}` : ""}`)),
-    me: () => json<InstructorProfile | undefined>(apiFetch("/api/instructor/me")),
+    schedule: (id: number, date?: string) => json<ScheduleSlot[]>(fetchWithTimeout(`/api/instructors/${id}/schedule${date ? `?date=${date}` : ""}`)),
+    me: (signal?: AbortSignal) => json<InstructorProfile | undefined>(apiFetch("/api/instructor/me", { signal })),
     createProfile: (q: any) => json<InstructorProfile>(apiFetch("/api/instructor/me", { method: "POST", body: JSON.stringify(q) })),
     updateProfile: (q: any) => json<InstructorProfile>(apiFetch("/api/instructor/me", { method: "PUT", body: JSON.stringify(q) })),
     uploadProfileImage: async (file: File) => { const fd = new FormData(); fd.append("file", file); return json<{
         url: string;
     }>(apiFetch("/api/instructor/me/profile-image", { method: "POST", body: fd })); },
     myImages: () => json<InstructorImage[]>(apiFetch("/api/instructor/me/images")),
-    uploadImage: async (file: File) => { const fd = new FormData(); fd.append("file", file); return json<InstructorImage>(apiFetch("/api/instructor/me/images", { method: "POST", body: fd })); },
+    uploadImage: async (file: File, mainImage = false) => { const fd = new FormData(); fd.append("file", file); fd.append("mainImage", String(mainImage)); return json<InstructorImage>(apiFetch("/api/instructor/me/images", { method: "POST", body: fd })); },
     deleteImage: (id: number) => empty(apiFetch(`/api/instructor/me/images/${id}`, { method: "DELETE" })),
     submitVerification: (q: any) => json<InstructorProfile>(apiFetch("/api/instructor/me/verification", { method: "POST", body: JSON.stringify(q) })),
     myServices: () => json<ServiceOffer[]>(apiFetch("/api/instructor/me/services")),

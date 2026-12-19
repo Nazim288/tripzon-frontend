@@ -3,7 +3,7 @@ import { useResort } from "../../../api/resort";
 import { Pagination, useListPagination } from "../../../components/ListControls";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { directionLabels, getDirections } from "../../../types/instructorDirections";
+import { directionLabels, getDirections, instructorName, instructorLevels } from "../../../types/instructorDirections";
 import { instructorApi, type Instructor, type ScheduleSlot, type ServiceOffer } from "../../../api/instructorMarketplaceApi";
 import { publicReviewApi, type ReviewDto } from "../../../api/publicReviewApi";
 import { useAuth } from "../../../auth/AuthProvider";
@@ -22,7 +22,7 @@ export function InstructorDetailPage() {
     const iid = Number(id);
     const [x, setX] = useState<Instructor | null>(null);
     const [offers, setOffers] = useState<ServiceOffer[]>([]);
-    const [day, setDay] = useState("");
+    const [day, setDay] = useState(resortToday);
     const [month, setMonth] = useState(() => resortToday().slice(0, 7));
     const [hours, setHours] = useState<Awaited<ReturnType<typeof instructorApi.availability>>>([]);
     const [hoursLoading, setHoursLoading] = useState(false);
@@ -58,7 +58,7 @@ export function InstructorDetailPage() {
         setSelected([]);
         setX(null);
         setReviews([]);
-        setDay("");
+        setDay(resortToday());
         setMonth(resortToday().slice(0, 7));
         setDirection("");
         setOffer(null);
@@ -130,7 +130,7 @@ export function InstructorDetailPage() {
         setOffer(initialLesson.offer);
         setSelected([]);
         setLessonType(initialLesson.lessonType);
-        setDay("");
+        if (!day) { setDay(resortToday()); setMonth(resortToday().slice(0, 7)); }
         setDuration(60);
         clearBookingError();
     }
@@ -152,14 +152,14 @@ export function InstructorDetailPage() {
         setLessonType(type);
         setOffer(type === "INDIVIDUAL" ? individualRate || null : null);
         setDuration(60);
-        setDay("");
+        if (!day) { setDay(resortToday()); setMonth(resortToday().slice(0, 7)); }
         setSelected([]);
         clearBookingError();
     }
     function chooseGroupRate(value: ServiceOffer) {
         if (offer?.id === value.id) return;
         setOffer(value);
-        setDay("");
+        if (!day) { setDay(resortToday()); setMonth(resortToday().slice(0, 7)); }
         setSelected([]);
         clearBookingError();
     }
@@ -190,17 +190,17 @@ export function InstructorDetailPage() {
         <Link className="btn" to="/services/instructors">← К инструкторам</Link>
         <section className="card im-profile">
             <div className="im-profile-gallery">
-                <div className="im-profile-photo">{mainImage?.imageUrl ? <img src={mainImage.imageUrl} alt={`Фото ${x.firstName || "инструктора"}`}/> : <div className="im-avatar big">{x.firstName?.[0] || "И"}</div>}</div>
+                <div className="im-profile-photo">{(mainImage?.imageUrl || x.profileImageUrl) ? <img src={mainImage?.imageUrl || x.profileImageUrl} alt={`Фото ${x.firstName || "инструктора"}`}/> : <div className="im-avatar big">{x.firstName?.[0] || "И"}</div>}</div>
                 {activeImages.length > 1 && <div className="im-profile-thumbs">{activeImages.map(img => <a key={img.id} href={img.imageUrl} target="_blank" rel="noreferrer" className={img.id === mainImage?.id ? "main" : ""}><img src={img.imageUrl} alt={img.altText || `Фото ${x.firstName || "инструктора"}`}/>{img.mainImage && <span>Главное</span>}</a>)}</div>}
             </div>
             <div className="im-profile-main">
                 <div className="im-row"><span className="im-verified inline">✓ Профиль проверен</span><InstructorFavoriteButton id={iid}/></div>
-                <h1>{[x.firstName, x.lastName].filter(Boolean).join(" ") || x.publicName}</h1>
+                <h1>{instructorName(x)}</h1>
                 <div className="im-tags">{getDirections(x).map(direction => <span key={direction}>{directionLabels[direction] || direction}</span>)}</div>
                 <p>{x.description}</p>
                 {x.videoUrl && /^https?:\/\//i.test(x.videoUrl) && <a className="btn" href={x.videoUrl} target="_blank" rel="noopener noreferrer">Смотреть видео</a>}
                 <div className="im-stats"><div><b>{x.experienceYears ?? "—"}</b><small>лет опыта</small></div><div><b>{x.rating ? x.rating.toFixed(1) : "—"}</b><small>рейтинг</small></div><div><b>{x.languages || "—"}</b><small>языки</small></div></div>
-                <div className="im-tags">{x.worksWithBeginners && <span>Начинающие</span>}{x.worksWithChildren && <span>Дети</span>}{x.worksWithAmateurs && <span>Любители</span>}{x.worksWithAdvanced && <span>Продвинутые</span>}</div>
+                <div className="im-preview-field"><b>Уровни подготовки</b><div className="im-tags">{instructorLevels(x).length ? instructorLevels(x).map(level => <span key={level}>{level}</span>) : <span>Не указаны</span>}</div></div>{x.worksWithChildren && <div className="im-preview-field"><b>Возраст учеников</b><span>Работает с детьми</span></div>}
             </div>
         </section>
         <div className="im-detail-grid">
@@ -213,25 +213,23 @@ export function InstructorDetailPage() {
                     <div className="im-choice-row">{directions.map(value => <button type="button" className={`btn ${direction === value ? "btn-primary" : ""}`} key={value} aria-pressed={direction === value} onClick={() => { if (direction !== value) chooseDirection(value); }}>{directionLabels[value] || value}</button>)}</div>
                     <h3 className="im-step-title">Вид занятия</h3>
                     <p className="help im-choice-help">Нажмите на нужный вид занятия, чтобы выбрать его.</p>
-                    {!direction ? <p className="im-booking-step-hint">Сначала выберите направление выше.</p> : <div className="im-offers">
-                        {individualRate && <button type="button" aria-pressed={lessonType === "INDIVIDUAL"} className={`btn im-offer ${lessonType === "INDIVIDUAL" ? "btn-primary" : ""}`} onClick={() => chooseLesson("INDIVIDUAL")}>
-                            <span className="im-lesson-label"><b>{lessonType === "INDIVIDUAL" ? "✓ " : ""}Индивидуальное</b><small>1 человек</small></span>
-                            <span className="im-lesson-price"><strong>{money(individualRate.price, individualRate.currency)} / час</strong><small>{lessonType === "INDIVIDUAL" ? "Выбрано" : "Выбрать"}</small></span>
+                    {!direction ? <p className="im-booking-step-hint">Сначала выберите направление выше.</p> : <div className="im-lesson-choices">
+                        {individualRate && <button type="button" aria-pressed={lessonType === "INDIVIDUAL"} className={`btn ${lessonType === "INDIVIDUAL" ? "btn-primary" : ""}`} onClick={() => chooseLesson("INDIVIDUAL")}>
+                            <b>Индивидуальное</b><small>{money(individualRate.price, individualRate.currency)} / час</small>
                         </button>}
-                        {!!groupRates.length && <button type="button" aria-pressed={group} className={`btn im-offer ${group ? "btn-primary" : ""}`} onClick={() => chooseLesson("GROUP")}>
-                            <span className="im-lesson-label"><b>{group ? "✓ " : ""}Групповое</b><small>Для нескольких участников</small></span>
-                            <span className="im-lesson-price"><strong>От {money(Math.min(...groupRates.map(rate => rate.price)), groupRates[0].currency)} / чел. / час</strong><small>{group ? "Выбрано" : "Выбрать"}</small></span>
+                        {!!groupRates.length && <button type="button" aria-pressed={group} className={`btn ${group ? "btn-primary" : ""}`} onClick={() => chooseLesson("GROUP")}>
+                            <b>Групповое</b><small>От {money(Math.min(...groupRates.map(rate => rate.price)), groupRates[0].currency)} / чел.</small>
                         </button>}
                     </div>}
                     {group && <>
                         <h3 className="im-step-title">Количество участников</h3>
-                        <div className="im-offers">{groupRates.map(rate => {
+                        <div className="im-group-choices">{groupRates.map(rate => {
                             const chosen = offer?.id === rate.id;
-                            return <button type="button" key={rate.id} aria-pressed={chosen} className={`btn im-offer ${chosen ? "btn-primary" : ""}`} onClick={() => chooseGroupRate(rate)}>
-                                <span className="im-lesson-label"><b>{chosen ? "✓ " : ""}{participantLabel(rate.minParticipants)}</b><small>{money(rate.price, rate.currency)} / чел. / час</small></span>
-                                <span className="im-lesson-price"><strong>{money(hourlyTotal(rate.price, rate.minParticipants, 60), rate.currency)} / группа / час</strong><small>{chosen ? "Выбрано" : "Выбрать"}</small></span>
+                            return <button type="button" key={rate.id} aria-pressed={chosen} className={`btn ${chosen ? "btn-primary" : ""}`} aria-label={`${participantLabel(rate.minParticipants)}, ${money(rate.price, rate.currency)} за человека в час`} onClick={() => chooseGroupRate(rate)}>
+                                <b>{rate.minParticipants} чел.</b><small>{rate.price.toLocaleString("ru-RU")} ₽</small>
                             </button>;
                         })}</div>
+                        <p className="help im-choice-help">Цена за человека за 1 час.</p>
                         {!offer && <p className="im-booking-step-hint">Выберите численность группы, чтобы рассчитать стоимость и выбрать дату.</p>}
                     </>}
                     {direction && <><h3 className="im-step-title">Продолжительность</h3><div className="im-choice-row">{[60, 90, 120].map(minutes => <button type="button" key={minutes} className={`btn ${duration === minutes ? "btn-primary" : ""}`} aria-pressed={duration === minutes} onClick={() => { if (minutes !== duration) { setDuration(minutes); setSelected([]); clearBookingError(); } }}>{durationLabel(minutes)}</button>)}</div></>}
@@ -255,12 +253,12 @@ export function InstructorDetailPage() {
             </section>
             <aside className="card im-bookbox">
                 <h2>Бронирование</h2>
-                <div className="im-summary">
-                    <span>Услуга <b>{direction && lessonType ? `${directionLabels[direction] || direction} · ${lessonTypeName(lessonType)}` : "Не выбрана"}</b></span>
-                    <span>Участники <b>{offer ? participantLabel(people) : "Не выбраны"}</b></span>
-                    <span>Время <b>{selected.length ? `${selected[0].availableDate} ${selected[0].startTime.slice(0, 5)}–${selected[selected.length - 1].endTime.slice(0, 5)}` : day || "Не выбрано"}</b></span>
-                    <span>Продолжительность <b>{offer ? durationLabel(duration) : "—"}</b></span>
-                    {offer && <span>Тариф <b>{money(offer.price, offer.currency)} / чел. / час</b></span>}
+                <div className="im-summary im-framed-summary">
+                    <SummaryValue title="Услуга" selected={!!direction && !!lessonType} value={direction && lessonType ? `${directionLabels[direction] || direction} · ${lessonTypeName(lessonType)}` : "Не выбрана"}/>
+                    <SummaryValue title="Участники" selected={!!offer} value={offer ? participantLabel(people) : "Не выбраны"}/>
+                    <SummaryValue title="Время" selected={selected.length > 0} value={selected.length ? `${selected[0].availableDate} ${selected[0].startTime.slice(0, 5)}–${selected[selected.length - 1].endTime.slice(0, 5)}` : day ? `${day} · время не выбрано` : "Не выбрано"}/>
+                    <SummaryValue title="Продолжительность" selected={!!direction} value={direction ? durationLabel(duration) : "Не выбрана"}/>
+                    <SummaryValue title="Тариф" selected={!!offer} value={offer ? `${money(offer.price, offer.currency)} / чел. / час` : "Не выбран"}/>
                 </div>
                 <label>Пожелания<textarea className="input" rows={3} maxLength={2000} value={note} onChange={e => setNote(e.target.value)} placeholder="Уровень, возраст, пожелания…"/></label>
                 {offer && <div className="im-price"><span>Полная стоимость занятия</span><b>{money(total, offer.currency)}</b><span>Бронь (8%, после подтверждения)</span><strong>{money(deposit, offer.currency)}</strong></div>}
@@ -279,4 +277,8 @@ export function InstructorDetailPage() {
             <Pagination current={reviewPage.current} total={reviewPage.total} setPage={reviewPage.setPage}/>
         </section>
     </div>;
+}
+
+function SummaryValue({ title, selected, value }: { title: string; selected: boolean; value: string }) {
+    return <span><span>{title}</span><b className={selected ? "im-summary-selected" : "im-summary-unselected"}>{value}</b></span>;
 }

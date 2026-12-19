@@ -104,9 +104,9 @@ async function expectOk(response: Response, fallback: string): Promise<void> {
 }
 
 export const accountApi = {
-  async getProfile(): Promise<AccountProfile> {
+  async getProfile(signal?: AbortSignal): Promise<AccountProfile> {
     return readJson<AccountProfile>(
-      await apiFetch("/api/v1/account/profile"),
+      await apiFetch("/api/v1/account/profile", { signal }),
       "Не удалось загрузить профиль",
     );
   },
@@ -161,9 +161,9 @@ export const accountApi = {
     );
   },
 
-  async phoneVerificationAvailable(): Promise<boolean> {
+  async phoneVerificationAvailable(signal?: AbortSignal): Promise<boolean> {
     const result = await readJson<{ available: boolean }>(
-      await apiFetch("/api/v1/account/phone/verification/availability"),
+      await apiFetch("/api/v1/account/phone/verification/availability", { signal }),
       "Не удалось проверить доступность SMS",
     );
     return result.available;
@@ -199,10 +199,10 @@ export const accountApi = {
     );
   },
 
-  async getFavorites(type?: FavoriteTargetType): Promise<FavoriteResponse[]> {
+  async getFavorites(type?: FavoriteTargetType, signal?: AbortSignal): Promise<FavoriteResponse[]> {
     const query = type ? `?type=${encodeURIComponent(type)}` : "";
     return readJson<FavoriteResponse[]>(
-      await apiFetch(`/api/v1/account/favorites${query}`),
+      await apiFetch(`/api/v1/account/favorites${query}`, { signal }),
       "Не удалось загрузить избранное",
     );
   },

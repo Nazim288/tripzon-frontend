@@ -13,6 +13,7 @@ import { MapPage } from "./pages/MapPage";
 import { WeatherPage } from "./pages/WeatherPage";
 import { Footer } from "./components/Footer";
 import { CatalogResourcePage } from "./pages/services/CatalogResourcePage";
+import { AdminInformationMapsPage } from "./pages/admin/AdminInformationMapsPage";
 import { AdminResortsPage } from "./pages/admin/AdminResortsPage";
 import { AdminDashboardPage } from "./pages/admin/AdminDashboardPage";
 import { AdminAccessPage } from "./pages/admin/AdminAccessPage";
@@ -73,6 +74,7 @@ function App() {
                 element={<ProtectedRoute><InstructorAccountPage /></ProtectedRoute>}
               />
               <Route path="/support" element={<ProtectedRoute><SupportPanel /></ProtectedRoute>} />
+              <Route path="/admin/information-maps" element={<ProtectedRoute requiredRole="ADMIN"><AdminInformationMapsPage /></ProtectedRoute>} />
               <Route path="/admin/resorts" element={<ProtectedRoute requiredRole="ADMIN"><AdminResortsPage /></ProtectedRoute>} />
               <Route path="/admin/support" element={<ProtectedRoute requiredRole="ADMIN"><SupportPanel admin /></ProtectedRoute>} />
               <Route path="/admin/users/:personId" element={<ProtectedRoute requiredRole="ADMIN"><AdminPersonPage /></ProtectedRoute>} />

@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "../api/client";
 import { useResort } from "../api/resort";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -56,7 +57,7 @@ export function WeatherArkhyz({
           `&current=temperature_2m,weather_code,wind_speed_10m` +
           `&wind_speed_unit=ms&timezone=Europe/Moscow`;
 
-        const res = await fetch(url);
+        const res = await fetchWithTimeout(url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
         const data = await res.json();

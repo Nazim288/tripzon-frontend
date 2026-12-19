@@ -9,8 +9,7 @@ export function AdminDashboardPage() {
   const counts = useAdminRequests(true);
   const indicator = (...categories: AdminCategory[]) => {
     const pending = categories.reduce((sum, key) => sum + (counts[key]?.pending || 0), 0);
-    const unread = categories.reduce((sum, key) => sum + (counts[key]?.unread || 0), 0);
-    return <><span className="tz-admin-pending">На рассмотрении: {pending}</span>{unread > 0 && <span className="tz-admin-count">Новых: {unread}</span>}</>;
+    return <span className={pending > 0 ? "tz-admin-count" : "tz-admin-pending"}>На рассмотрении: {pending}</span>;
   };
   return (
     <div className="admin-page">
@@ -28,6 +27,7 @@ export function AdminDashboardPage() {
         </div>
 
         <div className="admin-resource-grid">
+          <Link className="admin-resource-card" to="/admin/information-maps"><h3>Информационные карты</h3><p>Схемы склонов, трасс и локаций для выбранного населённого пункта.</p><span>Открыть →</span></Link>
           <Link className="admin-resource-card" to="/admin/resorts"><h3>Курорты</h3><p>Названия и координаты курортов для каталога и карты.</p><span>Открыть →</span></Link>
           {hasRole("SUPER_ADMIN") && (
             <Link className="admin-resource-card" to="/admin/access">

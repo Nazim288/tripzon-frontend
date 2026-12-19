@@ -19,3 +19,16 @@ export function formatDirections(profile?: {
 } | null): string {
     return getDirections(profile).map(x => directionLabels[x] || x).join(", ") || "—";
 }
+
+export function instructorName(profile?: { firstName?: string; lastName?: string; publicName?: string } | null): string {
+    return [profile?.firstName, profile?.lastName].filter(Boolean).join(" ").trim() || profile?.publicName || "Инструктор";
+}
+
+export function instructorLevels(profile?: { worksWithBeginners?: boolean; worksWithAmateurs?: boolean; worksWithAdvanced?: boolean; worksWithChildren?: boolean } | null): string[] {
+    if (!profile) return [];
+    return [
+        profile.worksWithBeginners && "Начинающие",
+        profile.worksWithAmateurs && "Любители",
+        profile.worksWithAdvanced && "Продвинутые",
+    ].filter((value): value is string => typeof value === "string");
+}

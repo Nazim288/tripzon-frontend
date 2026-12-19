@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BookingReschedulePanel } from "../../components/BookingReschedulePanel";
 import { workflowApi } from "../../api/workflowApi";
 import { chatApi, type Message, type Conversation } from "../../api/chatApi";
@@ -17,6 +17,9 @@ function mergeMessages(old: Message[], incoming: Message[]) {
 }
 function ChatConversation({cid}: {cid:number}) {
     const navigate = useNavigate();
+    const location = useLocation();
+    const requestedReturn = location.state?.returnTo;
+    const returnTo = typeof requestedReturn === "string" && requestedReturn.startsWith("/") && !requestedReturn.startsWith("//") ? requestedReturn : "/chats";
     const [messages, setMessages] = useState<Message[]>([]);
     const messageBox = useRef<HTMLDivElement>(null);
     const scrollMode = useRef<"bottom" | {height:number;top:number} | null>(null);
@@ -48,7 +51,7 @@ function ChatConversation({cid}: {cid:number}) {
             try {
                 const [result, info] = await Promise.all([chatApi.messages(cid), chatApi.conversation(cid)]);
                 if (!active) return;
-                if (info.id !== cid) { navigate(`/chat/${info.id}`, { replace: true }); return; }
+                if (info.id !== cid) { navigate(`/chat/${info.id}`, { replace: true, state: location.state }); return; }
                 setConversation(info);
                 scrollMode.current = "bottom";
                 setMessages(old => mergeMessages(old, result.content));
@@ -104,14 +107,14 @@ function ChatConversation({cid}: {cid:number}) {
     }
 
     return <div className="chat-page">
-        <Link className="btn" to="/chats">← Все сообщения</Link>
+        <Link className="btn" to={returnTo}>{returnTo === "/chats" ? "← Все сообщения" : "← Назад"}</Link>
         <section className="card chat-window">
             <header><b>{system ? conversation?.title || "Системные уведомления" : "Чат по бронированию"}</b></header>
             {conversation?.contextType === "INSTRUCTOR_REQUEST" && conversation.contextId && <BookingReschedulePanel key={conversation.contextId} id={conversation.contextId}/>}
             {error && <div className="im-error">{error}</div>}
             <div className="chat-messages" ref={messageBox}>{hasOlder && <button type="button" className="btn" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "Загрузка…" : "Показать предыдущие 20 сообщений"}</button>}{messages.map(m => {
                 const bookingId = m.bookingId ?? m.content.match(/(?:заявк\S*|бронировани\S*|заняти\S*)\s*№?\s*#?\s*(\d+)/i)?.[1];
-                return <div key={m.id} className={`chat-message ${m.type !== "TEXT" ? "system" : ""}`}>
+                return <div key={m.id} className={`chat-message ${m.type !== "TEXT" ? "system" : ""} ${conversation?.systemChannel === "TRIPZON_MANAGER" ? "manager-message" : ""}`}>
                     <b>{m.senderName || "Tripzon"}</b><p>{m.content}</p>
                     {m.actionUrl && m.actionUrl.startsWith("/") && !m.actionUrl.startsWith("//") && (!m.actionUrl.endsWith("/payment") || system || customerBooking) ? <Link to={m.actionUrl}>{m.actionUrl.endsWith("/payment") ? "Перейти к оплате брони" : m.actionUrl.includes("tab=services") ? "Добавить услуги" : ["/support", "/admin/support"].includes(m.actionUrl) ? "Перейти в поддержку"  : m.actionUrl.includes("/profile?tab=orders") ? "Перейти в мои заказы" : "Перейти к заявкам"}</Link> : conversation?.contextType === "INSTRUCTOR_REQUEST" && conversation.contextId && m.type !== "TEXT" && customerBooking !== undefined && bookingId && Number(bookingId) === conversation.contextId ? <Link to={customerBooking ? `/profile?tab=orders#booking-${bookingId}` : `/instructor-account?tab=bookings#booking-${bookingId}`}>{customerBooking ? "Перейти в мои заказы" : "Перейти к заявкам"}</Link> : conversation?.systemChannel === "INSTRUCTOR_REQUESTS" && bookingId ? <Link to={`/instructor-account?tab=bookings#booking-${bookingId}`}>Перейти к заявкам</Link> : null}
                     <small>{new Date(m.createdAt).toLocaleString("ru-RU")}</small>

@@ -8,6 +8,8 @@ type Props = {
   fileName: string;
   aspect?: number;
   recommendedSize?: string;
+  maxBytes?: number;
+  maxDimension?: number;
   onCancel: () => void;
   onCropDone: (file: File) => void;
 };
@@ -19,11 +21,14 @@ export function ImageCropModal({
   recommendedSize = "1920×1080",
   onCancel,
   onCropDone,
+  maxBytes,
+  maxDimension = 1000,
 }: Props) {
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   async function handleSave() {
     if (!croppedAreaPixels) {
@@ -31,15 +36,19 @@ export function ImageCropModal({
     }
 
     setSaving(true);
+    setError("");
 
     try {
       const file = await getCroppedImageFile(
         imageUrl,
         croppedAreaPixels,
         fileName,
+        maxBytes ? { maxBytes, maxDimension } : undefined,
       );
 
       onCropDone(file);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Не удалось подготовить фото");
     } finally {
       setSaving(false);
     }
@@ -47,7 +56,7 @@ export function ImageCropModal({
 
   return (
     <div className="crop-modal-backdrop">
-      <div className="crop-modal">
+      <div className="crop-modal" role="dialog" aria-modal="true" aria-label="Обрезка фото">
         <div className="crop-modal__header">
           <div>
             <h3>Обрезка фото</h3>
@@ -57,7 +66,7 @@ export function ImageCropModal({
             </p>
           </div>
 
-          <button type="button" className="btn" onClick={onCancel}>
+          <button type="button" className="btn" onClick={onCancel} disabled={saving}>
             Закрыть
           </button>
         </div>
@@ -89,8 +98,9 @@ export function ImageCropModal({
             />
           </label>
 
+          {error && <p className="im-error" role="alert">{error}</p>}
           <div className="crop-modal__actions">
-            <button type="button" className="btn" onClick={onCancel}>
+            <button type="button" className="btn" onClick={onCancel} disabled={saving}>
               Отмена
             </button>
 

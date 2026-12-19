@@ -74,7 +74,7 @@ export function BookingCompletionActions({ booking, role, onUpdate }: Props) {
                 {[1, 2, 3, 4, 5].map(n => <button key={n} type="button" aria-label={`${n} из 5`} aria-pressed={rating === n} className={n <= rating ? "active" : ""} onClick={() => setRating(n)}>★</button>)}
             </div>
             <textarea className="input" rows={3} maxLength={500} placeholder="Поделитесь впечатлениями (необязательно)" value={comment} onChange={e => setComment(e.target.value)}/>
-            <p className="help">Отзыв и оценка будут опубликованы после модерации.</p>
+            <p className="help">Отзыв проходит модерацию. При публичной публикации имя автора не указывается; данные доступны модераторам.</p>
             <div className="booking-order-actions">
                 <button type="button" className="btn btn-primary" disabled={busy || rating === 0} onClick={() => void perform(async () => { setReview(await instructorApi.submitBookingReview(booking.id, rating, comment)); setEditing(false); })}>Отправить отзыв</button>
                 <button type="button" className="btn" onClick={() => setEditing(false)}>Пропустить</button>

@@ -3,7 +3,8 @@ import { NotificationSettingsPanel } from "../components/NotificationSettingsPan
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { FiBell, FiBriefcase, FiChevronRight, FiHelpCircle, FiVolume2, FiVolumeX, FiBookOpen, FiHeart, FiMapPin, FiCalendar, FiCheck, FiAlertCircle, FiUser, FiCamera, FiMessageCircle } from "react-icons/fi";
+import { MdMeetingRoom } from "react-icons/md";
+import { FiBell, FiBriefcase, FiChevronRight, FiHelpCircle, FiVolume2, FiVolumeX, FiHeart, FiMapPin, FiCalendar, FiCheck, FiAlertCircle, FiUser, FiCamera, FiMessageCircle } from "react-icons/fi";
 import { BookingCompletionActions, bookingStatusLabel, paymentStatusLabel, bookingTime } from "../components/BookingCompletionActions";
 import { instructorApi } from "../api/instructorMarketplaceApi";
 import { accountApi } from "../api/accountApi";
@@ -159,7 +160,11 @@ export function ProfilePage() {
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
   const [favorites, setFavorites] = useState<FavoriteResponse[]>([]);
-  const [orderFilter, setOrderFilter] = useState("ALL");
+  const [favoritesLoading, setFavoritesLoading] = useState(true);
+  const [favoritesError, setFavoritesError] = useState<string | null>(null);
+  const accountRequest = useRef<AbortController | null>(null);
+  const favoritesRequest = useRef<AbortController | null>(null);
+  const [orderFilter, setOrderFilter] = useState<string>(() => new URLSearchParams(location.search).get("filter") === "COMPLETION" ? "COMPLETION" : "ALL");
   const [orderType, setOrderType] = useState("INSTRUCTOR");
   const [favoriteFilter, setFavoriteFilter] = useState<"ALL" | FavoriteTargetType>("ALL");
   const [loading, setLoading] = useState(true);
@@ -170,6 +175,8 @@ export function ProfilePage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [instructorStatus, setInstructorStatus] = useState<string | null>(null);
+  const [instructorStatusLoading, setInstructorStatusLoading] = useState(true);
+  const [instructorStatusError, setInstructorStatusError] = useState(false);
 
   const [emailStep, setEmailStep] = useState<"request" | "confirm">("request");
   const [newEmail, setNewEmail] = useState("");
@@ -187,41 +194,83 @@ export function ProfilePage() {
 
   useEffect(() => {
     void loadAccount();
-    void accountApi.phoneVerificationAvailable().then(setSmsAvailable).catch(() => setSmsAvailable(false));
+    return () => accountRequest.current?.abort();
   }, []);
 
   async function loadAccount() {
+    accountRequest.current?.abort();
+    const controller = new AbortController();
+    accountRequest.current = controller;
     setLoading(true);
     setError(null);
 
     try {
-      const [profileData, favoriteData] = await Promise.all([
-        accountApi.getProfile(),
-        accountApi.getFavorites(),
-      ]);
-
-      setProfile(profileData);
-      setProfileForm(toProfileForm(profileData));
-      setFavorites(favoriteData);
-      try {
-        const application = await instructorApi.me();
-        setInstructorStatus(application?.verificationStatus ?? null);
-      } catch { setInstructorStatus(null); }
+      const data = await accountApi.getProfile(controller.signal);
+      if (controller.signal.aborted) return;
+      setProfile(data);
+      setProfileForm(toProfileForm(data));
     } catch (err) {
-      setError(getErrorMessage(err));
+      if (!controller.signal.aborted) setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
+
+  async function loadFavorites() {
+    favoritesRequest.current?.abort();
+    const controller = new AbortController();
+    favoritesRequest.current = controller;
+    setFavoritesLoading(true);
+    setFavoritesError(null);
+    try {
+      const data = await accountApi.getFavorites(undefined, controller.signal);
+      if (!controller.signal.aborted) setFavorites(data);
+    } catch (err) {
+      if (!controller.signal.aborted) setFavoritesError(getErrorMessage(err));
+    } finally {
+      if (!controller.signal.aborted) setFavoritesLoading(false);
+    }
+  }
+
+  const profileId = profile?.id;
+  useEffect(() => {
+    if (profileId == null) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    void loadFavorites();
+    setSmsAvailable(null);
+    void accountApi.phoneVerificationAvailable(signal)
+      .then(value => { if (!signal.aborted) setSmsAvailable(value); })
+      .catch(() => { if (!signal.aborted) setSmsAvailable(false); });
+
+    setInstructorStatusLoading(true);
+    setInstructorStatusError(false);
+    void instructorApi.me(signal)
+      .then(application => { if (!signal.aborted) setInstructorStatus(application?.verificationStatus ?? null); })
+      .catch(() => {
+        if (!signal.aborted) {
+          setInstructorStatus(null);
+          setInstructorStatusError(true);
+        }
+      })
+      .finally(() => { if (!signal.aborted) setInstructorStatusLoading(false); });
+
+    return () => {
+      controller.abort();
+      favoritesRequest.current?.abort();
+    };
+  }, [profileId]);
 
   const [requestedOrderPage, setRequestedOrderPage] = useState(0);
   const [targetBooking, setTargetBooking] = useState(() => Number(window.location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined);
   const targetScrolled = useRef(false);
-  const history = useHistoryPage(false, true, orderFilter, requestedOrderPage, targetBooking, orderType);
+  const history = useHistoryPage(false, profileId != null, orderFilter, requestedOrderPage, targetBooking, orderType, section === "orders");
   const orderPage = history.data;
   useEffect(() => {
     const id = Number(location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined;
     if (id) { setOrderType("INSTRUCTOR"); setOrderFilter("ALL"); setTargetBooking(id); targetScrolled.current = false; }
+    else if (new URLSearchParams(location.search).get("filter") === "COMPLETION") { setOrderType("INSTRUCTOR"); setOrderFilter("COMPLETION"); setTargetBooking(undefined); setRequestedOrderPage(0); }
   }, [location.hash, location.search]);
   const setOrderPage = (page: number) => { setTargetBooking(undefined); setRequestedOrderPage(page); };
   useEffect(() => {
@@ -550,7 +599,7 @@ export function ProfilePage() {
                 {item.id === "favorites" && favorites.length > 0 ? <span className="profile-nav-count">{favorites.length}</span> : null}
               </button>
             ); })}
-            {profile.roles?.some(r => r.replace(/^ROLE_/, "") === "INSTRUCTOR") && <Link to="/instructor-account" className="profile-nav-item profile-nav-cabinet"><FiBookOpen size={20}/> Кабинет инструктора <FiChevronRight className="profile-nav-arrow" size={15}/></Link>}
+            {profile.roles?.some(r => r.replace(/^ROLE_/, "") === "INSTRUCTOR") && <Link to="/instructor-account" className="profile-nav-item profile-nav-cabinet"><MdMeetingRoom size={20}/> Кабинет инструктора <FiChevronRight className="profile-nav-arrow" size={15}/></Link>}
           </nav>
 
           <div className="profile-sidebar-footer">
@@ -585,7 +634,7 @@ export function ProfilePage() {
                 </div>
                 <button type="button" className="profile-hero-favorites" onClick={() => setSection("favorites")}>
                   <span><FiHeart size={20}/> Избранное</span>
-                  <strong>{favorites.length}</strong>
+                  <strong>{favoritesLoading || favoritesError ? "—" : favorites.length}</strong>
                   <small>Места и услуги <FiChevronRight size={14}/></small>
                 </button>
               </section>
@@ -676,7 +725,7 @@ export function ProfilePage() {
                   <div className="booking-order-actions">
                     {b.status === "PENDING_PAYMENT" && <Link className="btn btn-primary" to={`/instructor-bookings/${b.id}/payment`}>Оплатить бронь</Link>}
                     {b.status === "PENDING_INSTRUCTOR" && <span>Ожидается ответ инструктора</span>}
-                    {b.conversationId && <Link className="btn" to={`/chat/${b.conversationId}`}>История переписки</Link>}
+                    {b.conversationId && <Link className="btn" to={`/chat/${b.conversationId}`} state={{ returnTo: `/profile?tab=orders#booking-${b.id}` }}>История переписки</Link>}
                     <BookingCompletionActions booking={b} role="customer" onUpdate={() => void history.refresh()}/>
                   </div>
                 </article>; }
@@ -702,7 +751,7 @@ export function ProfilePage() {
             <section className="profile-panel">
               <div className="profile-panel-heading profile-panel-heading-row">
                 <div><span className="profile-section-kicker">Сохранённое</span><h2>Избранное</h2><p>Места и услуги, к которым вы хотите вернуться.</p></div>
-                <span className="profile-total-label">Всего: {favorites.length}</span>
+                <span className="profile-total-label">Всего: {favoritesLoading || favoritesError ? "—" : favorites.length}</span>
               </div>
 
               <div className="profile-filter-row">
@@ -712,7 +761,12 @@ export function ProfilePage() {
                 ))}
               </div>
 
-              {filteredFavorites.length === 0 ? (
+              {favoritesLoading ? <p role="status">Загружаем избранное…</p> : favoritesError ? (
+                <div className="profile-empty">
+                  <p role="alert">{favoritesError}</p>
+                  <button type="button" className="btn btn-primary" onClick={() => void loadFavorites()}>Повторить</button>
+                </div>
+              ) : filteredFavorites.length === 0 ? (
                 <div className="profile-empty"><div className="profile-empty-icon">♡</div><h3>Здесь пока пусто</h3><p>Отмечайте понравившиеся места и услуги сердечком — они будут храниться здесь.</p><Link to="/services" className="btn btn-primary">Найти интересное</Link></div>
               ) : (
                 <div className="favorite-grid">
@@ -727,7 +781,7 @@ export function ProfilePage() {
                   ))}
                 </div>
               )}
-              <Pagination current={favoritePage.current} total={favoritePage.total} setPage={favoritePage.setPage}/>
+              {!favoritesLoading && !favoritesError && <Pagination current={favoritePage.current} total={favoritePage.total} setPage={favoritePage.setPage}/>}
             </section>
           ) : null}
 
@@ -741,8 +795,8 @@ export function ProfilePage() {
           {section === "instructor" ? (
             <section className="card profile-card">
               <button type="button" className="btn tz-settings-back" onClick={() => setSection("settings")}>← Настройки</button><h2>Партнёрство с Tripzon</h2><p>Предоставляйте свои услуги, находите новых клиентов и развивайте своё дело вместе с Tripzon.</p><div className="tz-connect-card"><h3>Инструктор</h3>
-              <p className="help">{instructorStatus === "PENDING_VERIFICATION" ? "Заявка отправлена и ожидает проверки администратора." : instructorStatus === "REJECTED" ? "Заявка отклонена. Откройте её, чтобы увидеть причину, исправить данные и отправить повторно." : profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Профиль подтверждён. Здесь доступны услуги, расписание и работа с бронированиями." : "Заполните профиль и данные для проверки. Кабинет инструктора появится только после подтверждения администратором."}</p>
-              <Link className="btn btn-primary" to="/instructor-account">{profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Открыть кабинет инструктора" : instructorStatus ? "Открыть заявку" : "Подать заявку"}</Link></div><div className="tz-connect-card"><h3>Владелец жилья</h3><p>Размещение жилья и управление бронированиями. Подключение кабинета пока недоступно.</p></div><div className="tz-connect-card"><h3>Прокат снаряжения</h3><p>Размещение предложений по прокату и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Экскурсии и активности</h3><p>Публикация программ и управление заявками участников. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Трансфер</h3><p>Предложения перевозок и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Заведения питания</h3><p>Размещение кафе и ресторанов, описание услуг для гостей. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Организатор мероприятий</h3><p>Публикация мероприятий и работа с участниками. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Нужна помощь?</h3><p>Уточните условия подключения в службе поддержки Tripzon.</p><Link className="btn" to="/support">Обратиться в поддержку</Link></div>
+              <p className="help">{instructorStatusLoading ? "Проверяем статус кабинета инструктора…" : instructorStatusError ? "Не удалось проверить статус. Откройте кабинет инструктора, чтобы продолжить." : instructorStatus === "PENDING_VERIFICATION" ? "Заявка отправлена и ожидает проверки администратора." : instructorStatus === "REJECTED" ? "Заявка отклонена. Откройте её, чтобы увидеть причину, исправить данные и отправить повторно." : profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Профиль подтверждён. Здесь доступны услуги, расписание и работа с бронированиями." : "Заполните профиль и данные для проверки. Кабинет инструктора появится только после подтверждения администратором."}</p>
+              <Link className="btn btn-primary" to="/instructor-account">{profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Открыть кабинет инструктора" : instructorStatusLoading || instructorStatusError ? "Открыть кабинет инструктора" : instructorStatus ? "Открыть заявку" : "Подать заявку"}</Link></div><div className="tz-connect-card"><h3>Владелец жилья</h3><p>Размещение жилья и управление бронированиями. Подключение кабинета пока недоступно.</p></div><div className="tz-connect-card"><h3>Прокат снаряжения</h3><p>Размещение предложений по прокату и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Экскурсии и активности</h3><p>Публикация программ и управление заявками участников. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Трансфер</h3><p>Предложения перевозок и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Заведения питания</h3><p>Размещение кафе и ресторанов, описание услуг для гостей. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Организатор мероприятий</h3><p>Публикация мероприятий и работа с участниками. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Нужна помощь?</h3><p>Уточните условия подключения в службе поддержки Tripzon.</p><Link className="btn" to="/support">Обратиться в поддержку</Link></div>
             </section>
           ) : null}
 

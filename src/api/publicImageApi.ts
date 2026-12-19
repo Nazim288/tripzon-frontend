@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from "./client";
 export type ImageEntityType =
   | "ACCOMMODATION"
   | "ACCOMMODATION_UNIT"
@@ -36,7 +37,7 @@ export const publicImageApi = {
     entityType: ImageEntityType,
     entityId: number | string,
   ): Promise<EntityImageDto[]> {
-    const response = await fetch(`/api/images/${entityType}/${entityId}`);
+    const response = await fetchWithTimeout(`/api/images/${entityType}/${entityId}`);
     return readJson<EntityImageDto[]>(response);
   },
 };

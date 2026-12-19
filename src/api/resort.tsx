@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { apiFetch } from "./client";
+import { apiFetch, fetchWithTimeout } from "./client";
 
 export type Resort = { code: string; name: string; latitude: number; longitude: number };
 const defaults: Resort[] = [
@@ -9,7 +9,7 @@ const defaults: Resort[] = [
 const key = "tripzon.resort";
 
 async function readResorts(): Promise<Resort[]> {
-  const response = await fetch("/api/resorts");
+  const response = await fetchWithTimeout("/api/resorts");
   if (!response.ok) throw new Error("Не удалось загрузить курорты");
   return response.json();
 }

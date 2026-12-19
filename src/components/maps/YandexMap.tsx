@@ -99,11 +99,14 @@ function createMarkerElement(marker: YandexMapMarker, selected = false) {
   return root;
 }
 
+const EMPTY_MARKERS: YandexMapMarker[] = [];
+const EMPTY_LINES: YandexMapLine[] = [];
+
 export function YandexMap({
   center,
   zoom = 13,
-  markers = [],
-  lines = [],
+  markers = EMPTY_MARKERS,
+  lines = EMPTY_LINES,
   selectedPoint = null,
   onMapClick,
   className,

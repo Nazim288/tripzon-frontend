@@ -1,0 +1,30 @@
+.admin-instructor-changes, .admin-instructor-changes .admin-card { min-width: 0; max-width: 100%; }
+.admin-change-list { display: grid; gap: 16px; }
+.admin-change-card { display: grid; gap: 16px; min-width: 0; padding: 18px; border: 1px solid #dfe5e7; border-radius: 16px; background: #fff; color: #172f43; overflow-wrap: anywhere; }
+.admin-change-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.admin-change-header h3, .admin-change-card h4 { margin: 0 0 5px; }
+.admin-change-header > div { min-width: 0; }
+.admin-change-header > div > span { font-size: 13px; color: #62727d; }
+.admin-change-status { padding: 6px 10px; background: #fff0cf; color: #805800; border-radius: 8px; font-size: 12px; font-weight: 700; }
+.admin-change-diff { display: grid; gap: 9px; }
+.admin-change-field { min-width: 0; padding: 10px; border: 1px solid #dde4e8; border-radius: 10px; }
+.admin-change-values { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.admin-change-values > div { padding: 9px; background: #f4f6f7; border-radius: 8px; min-width: 0; }
+.admin-change-values > .admin-change-new { background: #e6f4ea; border: 1px solid #80c99b; color: #155e32; }
+.admin-change-values small { font-size: 12px; font-weight: 700; }
+.admin-change-values p { margin: 5px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.admin-change-photos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 125px), 1fr)); gap: 10px; }
+.admin-change-photo { margin: 0; min-width: 0; max-width: 240px; }
+.admin-change-photo img, .admin-change-photo > div { width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 9px; display: grid; place-items: center; background: #f2f4f5; }
+.admin-change-photo figcaption { font-size: 13px; margin-top: 5px; }
+.admin-change-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.admin-change-actions .btn { min-height: 44px; white-space: normal; text-align: center; }
+.admin-change-reject { display: grid; gap: 10px; }
+.admin-change-reject label { display: grid; gap: 6px; }
+.admin-change-reject textarea { min-width: 0; max-width: 100%; }
+@media (max-width: 600px) {
+    .admin-instructor-changes .admin-card { padding: 10px; }
+    .admin-change-card { padding: 11px; gap: 12px; }
+    .admin-change-actions .btn { flex: 1 1 105px; }
+    .admin-change-values { grid-template-columns: minmax(0, 1fr); }
+}

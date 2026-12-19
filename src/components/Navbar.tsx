@@ -9,7 +9,6 @@ import {
   FiSettings,
   FiVolume2,
   FiVolumeX,
-  FiBookOpen,
   FiMessageCircle,
   FiHome,
   FiGrid,
@@ -17,6 +16,7 @@ import {
   FiMap,
   FiMapPin,
 } from "react-icons/fi";
+import { MdMeetingRoom } from "react-icons/md";
 import { WeatherArkhyz } from "./WeatherArkhyz";
 import { useChatRealtime } from "../api/chatRealtime";
 
@@ -180,7 +180,7 @@ export function Navbar() {
                   title="Кабинет инструктора"
                   aria-label="Мои кабинеты: кабинет инструктора"
                 >
-                  <FiBookOpen size={16} />
+                  <MdMeetingRoom size={18} />
                   <span>Мои кабинеты</span>
                 </Link>
               )}

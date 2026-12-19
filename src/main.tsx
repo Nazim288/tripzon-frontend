@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import App from "./App";
+import { ContactsProvider } from "./api/contacts";
 import { ResortProvider } from "./api/resort";
 import { AuthProvider } from "./auth/AuthProvider";
 import "./index.css";
@@ -12,7 +13,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <BrowserRouter>
       <AuthProvider>
         <ChatRealtimeProvider>
-          <ResortProvider><App /></ResortProvider>
+          <ResortProvider><ContactsProvider><App /></ContactsProvider></ResortProvider>
         </ChatRealtimeProvider>
       </AuthProvider>
     </BrowserRouter>

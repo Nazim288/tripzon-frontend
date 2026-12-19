@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getHistory, type HistoryPage } from "../api/historyApi";
 
 const empty: HistoryPage = { items: [], page: 0, totalPages: 0, totalElements: 0, counts: {} };
-export function useHistoryPage(instructor: boolean, enabled: boolean, filter: string, requestedPage: number, target?: number, serviceType = "ALL") {
+export function useHistoryPage(instructor: boolean, enabled: boolean, filter: string, requestedPage: number, target?: number, serviceType = "ALL", poll = true) {
     const [data, setData] = useState(empty);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -20,8 +20,8 @@ export function useHistoryPage(instructor: boolean, enabled: boolean, filter: st
         if (!enabled) return;
         setLoading(true);
         void refresh();
-        const timer = window.setInterval(refresh, 15000);
-        return () => { version.current++; window.clearInterval(timer); };
-    }, [enabled, refresh]);
+        const timer = poll ? window.setInterval(refresh, instructor ? 15000 : 30000) : undefined;
+        return () => { version.current++; if (timer !== undefined) window.clearInterval(timer); };
+    }, [enabled, refresh, poll]);
     return { data, loading, error, refresh };
 }

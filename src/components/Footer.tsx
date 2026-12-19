@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
-import { supportEmail } from "../config/brand";
+import { phoneHref, useContacts } from "../api/contacts";
 
 export function Footer() {
+  const { contacts } = useContacts();
   return (
     <footer className="site-footer">
       <div className="footer-inner">
@@ -35,10 +36,11 @@ export function Footer() {
         <div className="footer-col">
           <div className="footer-title">Контакты</div>
           <div className="footer-text">📍 Россия</div>
-          {supportEmail && (
-            <div className="footer-text">✉ <a href={`mailto:${supportEmail}`}>{supportEmail}</a></div>
+          {contacts?.email && (
+            <div className="footer-text">✉ <a href={`mailto:${contacts.email}`}>{contacts.email}</a></div>
           )}
-          <div className="footer-text">⏱ Поддержка: 09:00–21:00</div>
+          {contacts?.phone && <div className="footer-text">☎ <a href={phoneHref(contacts.phone)}>{contacts.phone}</a></div>}
+          <Link className="footer-link" to="/support">Обратиться в поддержку</Link>
         </div>
       </div>
 

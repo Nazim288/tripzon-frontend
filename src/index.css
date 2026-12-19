@@ -1959,3 +1959,46 @@ body {
 .nav-resort select option{background:#fff;color:#123}
 @media(max-width:819px){.topbar .nav-resort{order:0;min-height:42px;padding:4px 7px}.nav-resort select{font-size:16px;max-width:130px}.topbar .nav-actions{min-width:0;flex:1 1 auto}.topbar .brand{flex:none}}
 @media(max-width:540px){.topbar .nav-actions{flex:1 0 100%;justify-content:flex-end}.topbar .nav-resort{margin-left:auto}}
+
+/* Native selects on iOS need space for the first glyph and disclosure arrow. */
+.nav-resort > span { position: relative; display: block; flex-shrink: 0; }
+.nav-resort > svg { flex-shrink: 0; }
+.nav-resort select { appearance: none; -webkit-appearance: none; display: block; min-width: 91px; width: auto; max-width: 175px; padding: 3px 19px 3px 5px; text-align: left; box-sizing: content-box; }
+.nav-resort > span::after { content: "⌄"; position: absolute; right: 3px; top: 50%; transform: translateY(-55%); pointer-events: none; font-size: 15px; }
+@media (max-width: 819px) {
+    .topbar .nav-resort select { min-width: 84px; max-width: 120px; padding-left: 5px; padding-right: 17px; }
+}
+
+/* Compact mobile controls; keep form text at 16px and icon targets usable. */
+@media (max-width: 819px) {
+  .btn {
+    padding: 7px 12px;
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.35;
+    min-height: 36px;
+    max-width: 100%;
+    box-sizing: border-box;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .card { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .grid, .grid-2, .field { min-width: 0; }
+  .topbar-inner { gap: 6px; }
+  .topbar .nav-link { min-height: 40px; padding: 4px 2px; font-size: 11px; }
+  .topbar .nav-actions .account-link, .topbar .nav-actions .nav-weather {
+    min-height: 36px;
+    height: 36px;
+    padding-inline: 7px;
+  }
+  .topbar .nav-actions .account-link { min-width: 36px; }
+  .topbar .nav-resort { min-height: 36px; }
+  .layout-main .btn:focus-visible { outline-offset: 2px; }
+}
+
+@media (max-width: 819px) {
+  input.input, select.input, textarea.input { width: 100%; }
+  .tz-filter-row, .tz-booking-summary, .tz-pagination { gap: 5px; margin: 10px 0; }
+  .tz-filter-row .btn, .tz-booking-summary .btn { padding: 6px 9px; font-size: 12px; }
+  .tz-pagination .tz-page-number .btn { min-width: 34px; min-height: 34px; padding: 5px 7px; }
+}

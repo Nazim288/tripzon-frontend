@@ -170,3 +170,21 @@
     flex-wrap: wrap;
   }
 }
+
+.chat-message.manager-message {
+  align-self: flex-end;
+  max-width: min(94%, 660px);
+  text-align: left;
+  background: #eaf3ed;
+  border: 1px solid #d5e6db;
+  border-bottom-right-radius: 4px;
+}
+.chat-message.manager-message > small {
+  display: block;
+  text-align: right;
+  margin-top: 7px;
+}
+.chat-message.manager-message > a { display: inline-block; margin-top: 6px; }
+@media (max-width: 819px) {
+  .chat-message.manager-message { max-width: 96%; }
+}
