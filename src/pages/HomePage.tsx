@@ -80,7 +80,7 @@ export function PromoBanner() {
         imageUrl: promo1,
         ctaTo: "/services",
         ctaText: "Открыть каталог",
-        secondaryTo: "Маршрут",
+        secondaryTo: "/map",
         secondaryText: "Удобное планирование",
       },
       {
@@ -157,7 +157,9 @@ export function PromoBanner() {
 
   /* --- 7) Pointer events: свайп --- */
   const onPointerDown = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest("a, button")) return;
     startX.current = e.clientX;
+    deltaX.current = 0;
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
@@ -177,8 +179,6 @@ export function PromoBanner() {
     deltaX.current = 0;
   };
 
-  /* --- 8) Текущий слайд для текста/кнопок --- */
-  const s = slides[idx];
 
   return (
     <section
@@ -187,6 +187,7 @@ export function PromoBanner() {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={() => { startX.current = null; deltaX.current = 0; }}
       // пауза автосмены
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -202,6 +203,7 @@ export function PromoBanner() {
           style={{ backgroundImage: `url("${slides[prevIdx].imageUrl}")` }}
         />
         <div
+          key={idx}
           className={
             "promo__bg promo__bg--top" + (isAnimating ? " is-fading" : "")
           }
@@ -214,21 +216,16 @@ export function PromoBanner() {
 
       {/* Контент баннера */}
       <div className="promo__content">
-        {s.tag ? <div className="promo__tag">{s.tag}</div> : null}
-        <h2 className="promo__title">{s.title}</h2>
-        {s.text ? <p className="promo__text">{s.text}</p> : null}
-
-        {/* CTA кнопки */}
-        <div className="promo__actions">
-          <Link to={s.ctaTo} className="btn btn-primary">
-            {s.ctaText}
-          </Link>
-
-          {s.secondaryTo && s.secondaryText ? (
-            <Link to={s.secondaryTo} className="btn">
-              {s.secondaryText}
-            </Link>
-          ) : null}
+        <div className="promo__slides">
+          {slides.map((slide, i) => <div key={slide.ctaTo} className={`promo__slide ${i === idx ? "is-current" : ""}`} aria-hidden={i !== idx}>
+            {slide.tag && <div className="promo__tag">{slide.tag}</div>}
+            <h2 className="promo__title">{slide.title}</h2>
+            {slide.text && <p className="promo__text">{slide.text}</p>}
+            <div className="promo__actions">
+              <Link to={slide.ctaTo} className="btn btn-primary" tabIndex={i === idx ? 0 : -1}>{slide.ctaText}</Link>
+              {slide.secondaryTo && slide.secondaryText && <Link to={slide.secondaryTo} className="btn" tabIndex={i === idx ? 0 : -1}>{slide.secondaryText}</Link>}
+            </div>
+          </div>)}
         </div>
 
         {/* Управление: ← → и точки */}
@@ -265,11 +262,7 @@ export function PromoBanner() {
           </button>
         </div>
 
-        <div className="promo__hint help">
-          {paused
-            ? "Пауза (курсор над баннером)"
-            : "Свайп/кнопки/точки — листай"}
-        </div>
+
       </div>
     </section>
   );
@@ -428,6 +421,11 @@ export function HomePage() {
               />
             </div>
           </div>
+        </section>
+
+        <section className="card home-partnership">
+          <div><h2>Партнёрство с Tripzon</h2><p>Предлагайте свои услуги, находите новых клиентов и развивайте своё дело вместе с Tripzon.</p></div>
+          <Link className="btn btn-primary" to="/profile?tab=instructor">Стать партнёром</Link>
         </section>
 
         {/* MAP (preview) — интерактивная карта внутри карточки */}

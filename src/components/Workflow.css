@@ -21,3 +21,18 @@
 
 .tz-support-chat-header { flex-wrap: wrap; }
 .tz-support-person > .btn { margin-bottom: 12px; white-space: normal; max-width: 100%; }
+
+.tz-reschedule-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tz-reschedule-actions > .btn { min-width: 0; white-space: normal; border-radius: 9px; }
+.tz-reschedule-heading > span { min-width: min(100%, 140px); overflow-wrap: anywhere; }
+.tz-reschedule-heading > .btn { min-width: 0; max-width: 100%; white-space: normal; }
+@media (max-width: 600px) {
+  .tz-reschedule-heading { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tz-reschedule-heading > span { grid-column: 1 / -1; }
+  .tz-reschedule-heading > .btn { width: 100%; min-height: 42px; text-align: center; padding: 7px; }
+  .tz-reschedule-heading > .btn:last-child:nth-child(2) { grid-column: 1 / -1; }
+  .tz-reschedule-actions { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .tz-reschedule-actions > .btn { width: 100%; min-height: 42px; }
+  .tz-reschedule .tz-work-filters > label { flex: 1 1 130px; min-width: 0; }
+  .tz-reschedule .tz-work-filters > .btn { width: 100%; }
+}

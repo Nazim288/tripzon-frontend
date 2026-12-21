@@ -12,7 +12,7 @@ function title(c: Conversation, personId?: number) {
     const other = c.participants.find(p => (p.id ?? p.personId) !== personId);
     return [other?.firstName, other?.lastName].filter(Boolean).join(" ") || "Диалог";
 }
-export function ChatList() {
+export function ChatList({ embedded = false }: { embedded?: boolean }) {
     const { user } = useAuth();
     const { revision } = useChatRealtime();
     const [filter, setFilter] = useState("ALL");
@@ -30,10 +30,10 @@ export function ChatList() {
     }, [filter, query, page, revision]);
     return <><input className="input" aria-label="Поиск по диалогам" placeholder="Поиск по собеседнику или последнему сообщению" maxLength={150} value={query} onChange={e => { setQuery(e.target.value); setPage(0); setLoading(true); }}/>
         <div className="tz-filter-row">{[["ALL", "Все"], ["UNREAD", "Непрочитанные"], ["SYSTEM", "Уведомления"], ["PERSONAL", "Переписка"]].map(([value, label]) => <button type="button" className={`btn ${filter === value ? "btn-primary" : ""}`} aria-pressed={filter === value} key={value} onClick={() => { if (filter !== value || page !== 0) { setFilter(value); setPage(0); setLoading(true); } }}>{label}</button>)}</div>
-        <div className="chat-list">{!loading && data.items.map(c => <Link className={`card chat-item ${c.unreadCount > 0 ? "unread" : ""}`} key={c.id} to={`/chat/${c.id}`}><div className="chat-round">{c.systemChannel ? "🏔" : "👤"}</div><div><b>{title(c, user?.personId)}</b>{["INSTRUCTOR_REQUESTS", "INSTRUCTOR_MANAGER"].includes(c.systemChannel || "") && <small>Архив уведомлений</small>}<p>{c.lastMessage?.content || "Начните общение"}</p><small>{new Date(c.updatedAt).toLocaleString("ru-RU")}</small></div>{c.unreadCount > 0 && <span className="chat-unread" aria-label={`Непрочитанных сообщений: ${c.unreadCount}`}>{c.unreadCount > 99 ? "99+" : c.unreadCount}</span>}</Link>)}</div>
+        <div className="chat-list">{!loading && data.items.map(c => <Link className={`card chat-item ${c.unreadCount > 0 ? "unread" : ""}`} key={c.id} to={embedded ? `/profile?tab=messages&chat=${c.id}` : `/chat/${c.id}`}><div className="chat-round">{c.systemChannel ? "🏔" : "👤"}</div><div><b>{title(c, user?.personId)}</b>{["INSTRUCTOR_REQUESTS", "INSTRUCTOR_MANAGER"].includes(c.systemChannel || "") && <small>Архив уведомлений</small>}<p>{c.lastMessage?.content || "Начните общение"}</p><small>{new Date(c.updatedAt).toLocaleString("ru-RU")}</small></div>{c.unreadCount > 0 && <span className="chat-unread" aria-label={`Непрочитанных сообщений: ${c.unreadCount}`}>{c.unreadCount > 99 ? "99+" : c.unreadCount}</span>}</Link>)}</div>
         {error && <p className="im-error" role="alert">{error}</p>}{loading ? <p>Загрузка…</p> : !data.items.length && <div className="card">Диалогов по этому фильтру нет.</div>}<Pagination current={data.page} total={data.totalPages} setPage={p => {setPage(p);setLoading(true);}}/></>;
 }
 export function ChatsPage() {
     const { connected } = useChatRealtime();
-    return <div className="chat-page"><div className="chat-list-head"><div><span className="im-kicker">Tripzon</span><h1>Сообщения</h1></div><small>{connected ? "Онлайн" : "Подключение…"}</small></div><ChatList/></div>;
+    return <div className="chat-page"><Link to="/profile?tab=messages" className="btn chat-cabinet-link">← Личный кабинет</Link><div className="chat-list-head"><div><span className="im-kicker">Tripzon</span><h1>Сообщения</h1></div><small>{connected ? "Онлайн" : "Подключение…"}</small></div><ChatList/></div>;
 }

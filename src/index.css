@@ -2002,3 +2002,39 @@ body {
   .tz-filter-row .btn, .tz-booking-summary .btn { padding: 6px 9px; font-size: 12px; }
   .tz-pagination .tz-page-number .btn { min-width: 34px; min-height: 34px; padding: 5px 7px; }
 }
+
+/* Keep the banner's height identical during all automatic slide changes. */
+.promo { touch-action: pan-y; }
+.promo__slides { display: grid; min-width: 0; }
+.promo__slide { grid-area: 1 / 1; min-width: 0; visibility: hidden; pointer-events: none; }
+.promo__slide.is-current { visibility: visible; pointer-events: auto; }
+.promo__actions > .btn { min-width: 0; max-width: 100%; }
+.promo__bg--top.is-fading { animation: promoFadeIn 260ms ease; }
+.promo__controls { position: relative; }
+.home-partnership { margin-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.home-partnership > div { flex: 1 1 240px; min-width: 0; }
+.home-partnership h2 { margin: 0 0 8px; font-size: 22px; }
+.home-partnership p { margin: 0; color: var(--muted); }
+.topbar .nav-actions .tz-profile-icon { flex-shrink: 0; width: 23px; height: 23px; }
+.topbar .nav-actions .nav-weather__temp { display: inline-block; min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+.topbar .nav-actions .nav-weather__text { width: 9ch; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 819px) {
+  .topbar .nav-actions { gap: 5px; }
+  .topbar .nav-actions .nav-weather__text { display: none; }
+  .topbar .nav-actions .account-link, .topbar .nav-actions .nav-weather { flex-shrink: 0; }
+  .topbar .nav-link > span { max-width: 100%; white-space: nowrap; }
+  .promo__content { padding: 14px; }
+  .promo__title { font-size: clamp(21px, 6vw, 26px); }
+  .promo__actions { gap: 7px; }
+  .home-partnership > .btn { width: 100%; }
+}
+@media (max-width: 420px) {
+  .topbar-inner { padding-inline: 8px; }
+  .topbar .nav-actions .account-link { min-width: 35px; padding-inline: 5px; }
+  .topbar .nav-actions .nav-weather { padding-inline: 5px; }
+  .topbar .nav-actions .chat-global-badge { min-width: 17px; height: 17px; padding: 0 3px; font-size: 10px; }
+  .container.layout-main { padding-inline: 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .promo__bg--top.is-fading { animation: none; }
+}

@@ -188,3 +188,20 @@
 @media (max-width: 819px) {
   .chat-message.manager-message { max-width: 96%; }
 }
+
+.chat-cabinet-link { margin-bottom: 12px; }
+.chat-page-embedded .chat-window { margin-top: 8px; }
+.chat-window .chat-conversation-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.chat-conversation-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.chat-conversation-heading .chat-peer-profile { border-radius: 9px; font-size: 13px; }
+.chat-page-embedded .chat-item { box-shadow: none; }
+.chat-page .input { min-width: 0; width: 100%; box-sizing: border-box; }
+.chat-window > form { grid-template-columns: minmax(0, 1fr) auto; }
+@media (max-width: 430px) {
+  .chat-window header, .chat-window > form, .chat-messages { padding: 8px; }
+  .chat-window > form { gap: 6px; }
+  .chat-window > form .btn { padding-inline: 7px; }
+  .chat-item { gap: 7px; padding: 10px; }
+  .chat-round { width: 36px; height: 36px; }
+  .chat-item .chat-unread { width: 25px; height: 25px; min-width: 25px; }
+}

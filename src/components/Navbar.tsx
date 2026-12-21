@@ -4,7 +4,6 @@ import { useAuth } from "../auth/AuthProvider";
 import { useEffect, useState } from "react";
 import {
   FiLogIn,
-  FiUser,
   FiLogOut,
   FiSettings,
   FiVolume2,
@@ -16,7 +15,7 @@ import {
   FiMap,
   FiMapPin,
 } from "react-icons/fi";
-import { MdMeetingRoom } from "react-icons/md";
+import { MdMeetingRoom, MdPersonOutline } from "react-icons/md";
 import { WeatherArkhyz } from "./WeatherArkhyz";
 import { useChatRealtime } from "../api/chatRealtime";
 
@@ -67,12 +66,6 @@ export function Navbar() {
     };
   }, [token]);
   const name = profile?.firstName || user?.email?.split("@")[0] || "Профиль";
-  const initials =
-    [profile?.firstName, profile?.lastName]
-      .filter(Boolean)
-      .map((s) => s![0])
-      .join("")
-      .toUpperCase() || name.slice(0, 2).toUpperCase();
 
   const hasInstructorCabinet = Boolean(
     token &&
@@ -154,7 +147,7 @@ export function Navbar() {
               <FiSettings size={16} />
               <span>Админка</span>
               {adminUnread > 0 && (
-                <span className="chat-global-badge">{adminUnread}</span>
+                <span className="chat-global-badge">{adminUnread > 99 ? "99+" : adminUnread}</span>
               )}
             </Link>
           ) : null}
@@ -170,7 +163,7 @@ export function Navbar() {
                 <FiMessageCircle size={16} />
                 <span>Сообщения</span>
                 {unreadCount > 0 ? (
-                  <span className="chat-global-badge">{unreadCount}</span>
+                  <span className="chat-global-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>
                 ) : null}
               </Link>
               {hasInstructorCabinet && (
@@ -190,13 +183,7 @@ export function Navbar() {
                 title="Мой профиль"
                 aria-label="Мой профиль"
               >
-                <span className="tz-user-avatar">
-                  {profile?.avatarUrl ? (
-                    <img src={profile.avatarUrl} alt="" />
-                  ) : (
-                    initials || <FiUser size={16} />
-                  )}
-                </span>
+                <MdPersonOutline className="tz-profile-icon" size={23} aria-hidden="true"/>
                 <span className="tz-user-name">{name}</span>
               </Link>
             </>

@@ -1,3 +1,4 @@
+import { PhotoPreview } from "../components/PhotoPreview";
 import { emptyOffer, groupOffers, groupTemplatesByDirection, lessonTypeName, MAX_HOURLY_PRICE, participantLabel, sizesFor, templateKey, templatePayload, validateOfferDraft, type OfferDraft, type OfferFieldErrors } from "../types/instructorTariffs";
 import { useResort } from "../api/resort";
 import { INSTRUCTOR_DIRECTIONS, getDirections, formatDirections, instructorName, instructorLevels } from "../types/instructorDirections";
@@ -262,13 +263,24 @@ export function InstructorAccountPage() {
     catch (e: any) {
         setErr(e?.message || "Не удалось загрузить фото");
     } }
-    async function removeGalleryImage(id: number) { try {
-        await instructorApi.deleteImage(id);
-        setImages(await instructorApi.myImages());
+    async function removeGalleryImage(id: number) {
+        setErr("");
+        setNotice("");
+        try {
+            await instructorApi.deleteImage(id);
+            const [remaining, updated] = await Promise.all([instructorApi.myImages(), instructorApi.me()]);
+            setImages(remaining);
+            if (updated) setMe(updated);
+            const main = updated?.pendingProfileChange?.requestedProfile?.profileImageUrl ?? updated?.profileImageUrl;
+            setForm((current: any) => ({
+                ...current,
+                profileImageUrl: remaining.some(image => image.imageUrl === current.profileImageUrl) ? current.profileImageUrl : main || ""
+            }));
+            setNotice("Фотография удалена");
+        } catch (e: unknown) {
+            setErr(e instanceof Error ? e.message : "Не удалось удалить фото");
+        }
     }
-    catch (e: any) {
-        setErr(e?.message || "Не удалось удалить фото");
-    } }
     function resetOffer() {
         setEditingOffer(null);
         setOf(emptyOffer());
@@ -403,7 +415,7 @@ export function InstructorAccountPage() {
  {me?.pendingProfileChange && <div className="im-notice">Изменения профиля находятся на проверке. Посетители пока видят подтверждённую версию.</div>}
  {me?.verificationStatus === "VERIFIED" && me.status === "PUBLISHED" && servicesLoaded && offers.length === 0 && <div className="im-notice">Ваша страница активна, но услуги не указаны. Пользователи не смогут отправлять заявки. <button className="btn" onClick={() => switchTab("services")}>Добавить услуги</button></div>}
  {tab === "home" && <section className="card tz-next-booking"><h2>Ближайшее занятие</h2>{nextBooking ? <InstructorBookingCard compact showDate booking={nextBooking} unread={bookingUnread[nextBooking.conversationId || 0] || 0} onSelect={() => openBooking(nextBooking.id)}/> : <p className="help">Предстоящих занятий пока нет.</p>}</section>}
- {tab === "profile" && <section className="card im-account-section"><h2>Публичный профиль</h2><p className="help">Имя, фото, стаж, специализация и описание меняются только после проверки администратором.</p><InstructorGallery images={images} upload={addGalleryImage} remove={removeGalleryImage} mainUrl={form.profileImageUrl} selectMain={(url: string) => setForm({ ...form, profileImageUrl: url })} disabled={!!me?.pendingProfileChange}/><ProfileForm form={form} setForm={setForm} save={save} disabled={!!me?.pendingProfileChange}/>{me?.pendingProfileChange && <p className="help">Новый запрос на изменение можно отправить после решения по текущему.</p>}</section>}
+ {tab === "profile" && <section className="card im-account-section"><h2>Публичный профиль</h2><p className="help">Новые фотографии и изменения профиля проходят проверку. Удаление своих фотографий выполняется сразу.</p><InstructorGallery images={images} upload={addGalleryImage} remove={removeGalleryImage} mainUrl={form.profileImageUrl} selectMain={(url: string) => setForm({ ...form, profileImageUrl: url })} disabled={!!me?.pendingProfileChange} allowRemove/><ProfileForm form={form} setForm={setForm} save={save} disabled={!!me?.pendingProfileChange}/>{me?.pendingProfileChange && <p className="help">Новый запрос на изменение можно отправить после решения по текущему.</p>}</section>}
  {tab === "services" && <section className="card im-account-section">
     <h2>Услуги и цены</h2>
     <p className="help">Для каждого направления можно создать одно индивидуальное и одно групповое занятие. Укажите тариф за одного человека на 1 час. Для 1,5 и 2 часов стоимость рассчитается автоматически.</p>
@@ -588,7 +600,7 @@ function InstructorCabinetPreview({ profile, images, resortName }: { profile: In
     const name = instructorName(profile);
     const levels = instructorLevels(profile);
     return <section className="card im-instructor-preview" aria-label="Как выглядит подтверждённый профиль">
-        <div className="im-preview-photo">{photo ? <img src={photo} alt={name}/> : <span>{name[0]}</span>}</div>
+        {photo ? <PhotoPreview className="im-preview-photo" src={photo} alt={name}/> : <div className="im-preview-photo"><span>{name[0]}</span></div>}
         <div className="im-preview-info">
             <h2>{name}</h2>
             <div className="im-preview-meta">{resortName && <span>{resortName}</span>}<span>Стаж: {profile?.experienceYears ?? "—"} лет</span>{profile?.verificationStatus === "VERIFIED" && <span className="im-preview-approved">✓ Проверен</span>}</div>
@@ -602,10 +614,11 @@ function InstructorCabinetPreview({ profile, images, resortName }: { profile: In
     </section>;
 }
 
-function InstructorGallery({ images, upload, remove, mainUrl, selectMain, disabled = false }: { images: InstructorImage[]; upload: (file: File, mainImage?: boolean) => Promise<void>; remove: (id: number) => void; mainUrl?: string; selectMain: (url: string) => void; disabled?: boolean }) {
+function InstructorGallery({ images, upload, remove, mainUrl, selectMain, disabled = false, allowRemove = false }: { images: InstructorImage[]; upload: (file: File, mainImage?: boolean) => Promise<void>; remove: (id: number) => Promise<void>; mainUrl?: string; selectMain: (url: string) => void; disabled?: boolean; allowRemove?: boolean }) {
     const [candidate, setCandidate] = useState<{ url: string; name: string } | null>(null);
     const [mainImage, setMainImage] = useState(false);
     const [uploading, setUploading] = useState(false);
+    const [removing, setRemoving] = useState<number | null>(null);
     const [error, setError] = useState("");
     useEffect(() => () => { if (candidate) URL.revokeObjectURL(candidate.url); }, [candidate]);
     function choose(file?: File) {
@@ -623,12 +636,21 @@ function InstructorGallery({ images, upload, remove, mainUrl, selectMain, disabl
         catch (e) { setError(e instanceof Error ? e.message : "Не удалось загрузить фото"); }
         finally { setUploading(false); }
     }
+    async function confirmRemove(id: number) {
+        if (removing !== null || !window.confirm("Удалить эту фотографию из профиля инструктора?")) return;
+        setRemoving(id);
+        try {
+            await remove(id);
+        } finally {
+            setRemoving(null);
+        }
+    }
     return <div className="im-gallery-section">
         <div className="im-section-title"><div><b>Фотографии</b><small>До 8 фото. Выберите область кадрирования. Фото сжимается до 200 КБ. После отправки действующего профиля дождитесь проверки.</small></div><strong>{images.length}/8</strong></div>
         {error && <p className="im-error" role="alert">{error}</p>}
         {!disabled && images.length > 0 && <label className="im-gallery-main-choice"><input type="checkbox" checked={mainImage} onChange={e => setMainImage(e.target.checked)}/> Следующее фото сделать главным</label>}
         <div className="im-gallery">
-            {images.map(img => <div className="im-gallery-item" key={img.id}><img loading="lazy" src={img.imageUrl} alt={img.altText || "Фото инструктора"}/>{(mainUrl ? mainUrl === img.imageUrl : img.mainImage) ? <span>Главное фото</span> : !disabled && <button type="button" className="btn im-gallery-main" onClick={() => selectMain(img.imageUrl)}>Сделать главной</button>}{img.isActive === false && <small className="im-photo-pending">На проверке</small>}{!disabled && <button type="button" className="btn im-gallery-remove" aria-label="Удалить фото" onClick={() => remove(img.id)}>×</button>}</div>)}
+            {images.map(img => <div className="im-gallery-item" key={img.id}><PhotoPreview className="im-gallery-preview" src={img.imageUrl} alt={img.altText || "Фото инструктора"}/>{(mainUrl ? mainUrl === img.imageUrl : img.mainImage) ? <span>Главное фото</span> : !disabled && <button type="button" className="btn im-gallery-main" onClick={() => selectMain(img.imageUrl)}>Сделать главной</button>}{img.isActive === false && <small className="im-photo-pending">На проверке</small>}{(!disabled || allowRemove) && <button type="button" className="btn im-gallery-remove" aria-label="Удалить фото" disabled={removing !== null || uploading} onClick={() => void confirmRemove(img.id)}>{removing === img.id ? "…" : "×"}</button>}</div>)}
             {images.length < 8 && !disabled && !uploading && <label className="im-gallery-add">+ Добавить фото<input hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={e => { choose(e.target.files?.[0]); e.target.value = ""; }}/></label>}
         </div>
         {uploading && <p role="status">Загружаем фото…</p>}

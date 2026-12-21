@@ -562,3 +562,7 @@
   .services-sidebar__links a { min-height: 36px; padding: 7px 8px; font-size: 13px; }
   .service-catalog-card__body { min-width: 0; }
 }
+
+.services-live-search { display: flex; align-items: center; gap: 10px; min-width: 0; width: 100%; margin-bottom: 12px; }
+.services-live-search > svg { flex: 0 0 20px; color: var(--muted); }
+.services-live-search .input { flex: 1; min-width: 0; width: 100%; }

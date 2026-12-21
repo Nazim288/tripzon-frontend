@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { BookingReschedulePanel } from "../../components/BookingReschedulePanel";
-import { workflowApi } from "../../api/workflowApi";
+import { workflowApi, type RescheduleDetails } from "../../api/workflowApi";
 import { chatApi, type Message, type Conversation } from "../../api/chatApi";
 import { CHAT_MESSAGE_EVENT, useChatRealtime } from "../../api/chatRealtime";
 import "./Chat.css";
@@ -15,11 +15,11 @@ function mergeMessages(old: Message[], incoming: Message[]) {
     incoming.forEach(m => byId.set(m.id, m));
     return Array.from(byId.values()).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id - b.id);
 }
-function ChatConversation({cid}: {cid:number}) {
+export function ChatConversation({ cid, embedded = false }: { cid: number; embedded?: boolean }) {
     const navigate = useNavigate();
     const location = useLocation();
     const requestedReturn = location.state?.returnTo;
-    const returnTo = typeof requestedReturn === "string" && requestedReturn.startsWith("/") && !requestedReturn.startsWith("//") ? requestedReturn : "/chats";
+    const returnTo = typeof requestedReturn === "string" && requestedReturn.startsWith("/") && !requestedReturn.startsWith("//") ? requestedReturn : embedded ? "/profile?tab=messages" : "/chats";
     const [messages, setMessages] = useState<Message[]>([]);
     const messageBox = useRef<HTMLDivElement>(null);
     const scrollMode = useRef<"bottom" | {height:number;top:number} | null>(null);
@@ -35,12 +35,13 @@ function ChatConversation({cid}: {cid:number}) {
     const { refresh } = useChatRealtime();
     const [conversation,setConversation] = useState<Conversation>();
     const system = Boolean(conversation?.systemChannel || conversation?.contextType === "SYSTEM");
-    const [customerBooking, setCustomerBooking] = useState<boolean>();
+    const [bookingDetails, setBookingDetails] = useState<RescheduleDetails>();
+    const customerBooking = bookingDetails?.customer;
     useEffect(() => {
         let active = true;
-        setCustomerBooking(undefined);
+        setBookingDetails(undefined);
         if (conversation?.contextType === "INSTRUCTOR_REQUEST" && conversation.contextId) {
-            workflowApi.reschedule(conversation.contextId).then(value => { if (active) setCustomerBooking(value.customer); }).catch(() => undefined);
+            workflowApi.reschedule(conversation.contextId).then(value => { if (active) setBookingDetails(value); }).catch(() => undefined);
         }
         return () => { active = false; };
     }, [conversation?.contextId, conversation?.contextType]);
@@ -51,7 +52,7 @@ function ChatConversation({cid}: {cid:number}) {
             try {
                 const [result, info] = await Promise.all([chatApi.messages(cid), chatApi.conversation(cid)]);
                 if (!active) return;
-                if (info.id !== cid) { navigate(`/chat/${info.id}`, { replace: true, state: location.state }); return; }
+                if (info.id !== cid) { navigate(embedded ? `/profile?tab=messages&chat=${info.id}` : `/chat/${info.id}`, { replace: true, state: location.state }); return; }
                 setConversation(info);
                 scrollMode.current = "bottom";
                 setMessages(old => mergeMessages(old, result.content));
@@ -73,7 +74,7 @@ function ChatConversation({cid}: {cid:number}) {
         };
         window.addEventListener(CHAT_MESSAGE_EVENT, onMessage);
         return () => { active = false; window.removeEventListener(CHAT_MESSAGE_EVENT, onMessage); };
-    }, [cid, navigate]);
+    }, [cid, navigate, embedded]);
 
     async function loadOlder() {
         if (!messages.length || loadingOlder || !hasOlder) return;
@@ -106,10 +107,13 @@ function ChatConversation({cid}: {cid:number}) {
         }
     }
 
-    return <div className="chat-page">
-        <Link className="btn" to={returnTo}>{returnTo === "/chats" ? "← Все сообщения" : "← Назад"}</Link>
+    return <div className={embedded ? "chat-page chat-page-embedded" : "chat-page"}>
+        <Link className="btn" to={returnTo}>{returnTo === "/chats" || returnTo === "/profile?tab=messages" ? "← Все сообщения" : "← Назад"}</Link>
         <section className="card chat-window">
-            <header><b>{system ? conversation?.title || "Системные уведомления" : "Чат по бронированию"}</b></header>
+            <header className="chat-conversation-heading">
+                <div><b>{system ? conversation?.title || "Системные уведомления" : bookingDetails ? (customerBooking ? bookingDetails.booking.instructorName : bookingDetails.booking.customerName) || "Чат по бронированию" : conversation?.title || "Чат по бронированию"}</b></div>
+                {!system && customerBooking === true && bookingDetails?.booking.instructorId && <Link className="btn chat-peer-profile" to={`/services/instructors/${bookingDetails.booking.instructorId}`}>Профиль инструктора</Link>}
+            </header>
             {conversation?.contextType === "INSTRUCTOR_REQUEST" && conversation.contextId && <BookingReschedulePanel key={conversation.contextId} id={conversation.contextId}/>}
             {error && <div className="im-error">{error}</div>}
             <div className="chat-messages" ref={messageBox}>{hasOlder && <button type="button" className="btn" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "Загрузка…" : "Показать предыдущие 20 сообщений"}</button>}{messages.map(m => {

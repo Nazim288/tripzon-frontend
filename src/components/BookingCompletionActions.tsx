@@ -77,7 +77,6 @@ export function BookingCompletionActions({ booking, role, onUpdate }: Props) {
             <p className="help">Отзыв проходит модерацию. При публичной публикации имя автора не указывается; данные доступны модераторам.</p>
             <div className="booking-order-actions">
                 <button type="button" className="btn btn-primary" disabled={busy || rating === 0} onClick={() => void perform(async () => { setReview(await instructorApi.submitBookingReview(booking.id, rating, comment)); setEditing(false); })}>Отправить отзыв</button>
-                <button type="button" className="btn" onClick={() => setEditing(false)}>Пропустить</button>
             </div>
         </div>}
         {received && <div className="booking-review-form"><b>Отзыв второй стороны: {received.rating}/5</b><p style={{ overflowWrap: "anywhere" }}>{received.comment}</p></div>}

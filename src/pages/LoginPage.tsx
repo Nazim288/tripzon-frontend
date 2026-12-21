@@ -24,11 +24,9 @@ export function LoginPage() {
 
   const redirectFromQuery = searchParams.get("redirect");
 
-  const from =
-    redirectFromQuery ||
-    (location.state as { from?: { pathname?: string } } | null)?.from
-      ?.pathname ||
-    "/profile";
+  const previous = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+  const destination = redirectFromQuery || (previous?.pathname ? previous.pathname + (previous.search || "") + (previous.hash || "") : "/profile");
+  const from = destination.startsWith("/") && !destination.startsWith("//") && !destination.includes("\\") ? destination : "/profile";
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();

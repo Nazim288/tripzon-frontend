@@ -1784,3 +1784,36 @@ button.im-hour-closed:not(:disabled) {
   .im-page .tz-month-navigation .btn { min-width: 40px; min-height: 40px; padding: 4px; }
   .im-page .btn.im-gallery-remove { min-height: 30px; padding: 4px 8px; }
 }
+
+/* A uniform photo crop, independent of the source image's aspect ratio. */
+.im-card .im-photo { width: calc(100% - 24px); max-width: 280px; aspect-ratio: 1; height: auto; flex: none; margin: 12px auto 0; border-radius: 14px; background: #e9f1ed; }
+.im-card .im-photo img { width: 100%; height: 100%; max-height: none; object-fit: cover; object-position: center; }
+.im-card .im-photo .im-verified { left: 8px; bottom: 8px; font-size: 11px; padding: 5px 8px; }
+.im-catalog-filters { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr); }
+.im-catalog-filters > label { display: grid; gap: 5px; min-width: 0; font-size: 13px; color: var(--muted); font-weight: 650; }
+.im-catalog-filters .input { width: 100%; min-width: 0; box-sizing: border-box; padding-inline: 10px; }
+.im-gallery-item .im-gallery-preview { position: relative; inset: auto; width: 100%; aspect-ratio: 4 / 3; border-radius: 0; }
+.im-gallery-item .im-gallery-preview img { width: 100%; height: 100%; object-fit: cover; }
+.im-gallery-item .im-gallery-preview .tz-photo-zoom { bottom: 6px; top: auto; right: 6px; background: #fff; padding: 0; }
+.im-gallery-item .tz-photo-dialog .tz-photo-close { top: 8px; right: 8px; }
+.im-cabinet-navigation > .btn { border-radius: 9px; }
+@media (max-width: 819px) {
+  .im-catalog-filters { grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .im-catalog-filters .input { font-size: 16px; }
+  .im-card .im-photo { max-width: 260px; }
+  .im-hero h1 { font-size: clamp(24px, 7vw, 36px); overflow-wrap: anywhere; line-height: 1.12; }
+  .im-card .im-row { flex-wrap: wrap; }
+  .im-card .im-row .badge { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+  .im-cabinet-navigation .im-cabinet-count { flex-shrink: 0; }
+  .im-cabinet-navigation > .btn { min-height: 42px; padding: 6px; white-space: normal; }
+  .im-group-choices { flex-wrap: wrap; }
+  .im-group-choices > .btn { flex: 1 1 52px; }
+}
+@media (max-width: 410px) {
+  .im-card-body { padding: 12px; }
+  .im-card .im-card-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .im-card .im-card-actions .btn { width: 100%; }
+  .im-cabinet-navigation > .btn > span { min-width: 0; }
+}
+
+.im-gallery-item .tz-photo-dialog > img { width: auto; height: auto; aspect-ratio: auto; max-width: calc(100vw - 24px); max-height: calc(100dvh - 24px); object-fit: contain; }

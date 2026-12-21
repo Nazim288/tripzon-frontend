@@ -2,9 +2,9 @@ import "../components/Workflow.css";
 import { NotificationSettingsPanel } from "../components/NotificationSettingsPanel";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { MdMeetingRoom } from "react-icons/md";
-import { FiBell, FiBriefcase, FiChevronRight, FiHelpCircle, FiVolume2, FiVolumeX, FiHeart, FiMapPin, FiCalendar, FiCheck, FiAlertCircle, FiUser, FiCamera, FiMessageCircle } from "react-icons/fi";
+import { FiBell, FiBriefcase, FiChevronRight, FiHelpCircle, FiVolume2, FiVolumeX, FiHeart, FiMapPin, FiCalendar, FiCheck, FiAlertCircle, FiUser, FiCamera, FiMessageCircle, FiShield, FiClipboard, FiFileText, FiSettings } from "react-icons/fi";
 import { BookingCompletionActions, bookingStatusLabel, paymentStatusLabel, bookingTime } from "../components/BookingCompletionActions";
 import { instructorApi } from "../api/instructorMarketplaceApi";
 import { accountApi } from "../api/accountApi";
@@ -20,9 +20,12 @@ import type {
 } from "../api/accountApi";
 import { useAuth } from "../auth/AuthProvider";
 import avatarDefault from "../images/avatar-default.png";
+import { ChatList } from "./chat/ChatsPage";
+import { ChatConversation } from "./chat/ChatPage";
+import { PhotoPreview } from "../components/PhotoPreview";
 import "./ProfilePage.css";
 
-type ProfileSection = "overview" | "personal" | "orders" | "favorites" | "instructor" | "security" | "notifications" | "settings";
+type ProfileSection = "overview" | "messages" | "personal" | "orders" | "favorites" | "instructor" | "security" | "notifications" | "settings";
 
 type ProfileForm = {
   firstName: string;
@@ -62,19 +65,20 @@ const paymentStatusLabels: Record<string, string> = {
   PARTIALLY_REFUNDED: "Частичный возврат",
 };
 
-const sectionItems: Array<{ id: ProfileSection | "messages"; title: string; icon: string }> = [
-  { id: "overview", title: "Мой профиль", icon: "⌂" },
-  { id: "messages", title: "Сообщения", icon: "✉" },
-  { id: "personal", title: "Личные данные", icon: "◉" },
-  { id: "orders", title: "Мои заказы", icon: "▣" },
-  { id: "favorites", title: "Избранное", icon: "♡" },
-  { id: "settings", title: "Настройки", icon: "⚙" },
-  { id: "security", title: "Безопасность", icon: "◇" },
-];
+const sectionItems = [
+  { id: "overview", title: "Мой профиль", Icon: FiUser },
+  { id: "messages", title: "Сообщения", Icon: FiMessageCircle },
+  { id: "personal", title: "Личные данные", Icon: FiFileText },
+  { id: "orders", title: "Мои заказы", Icon: FiClipboard },
+  { id: "favorites", title: "Избранное", Icon: FiHeart },
+  { id: "instructor", title: "Партнёрство", Icon: FiBriefcase },
+  { id: "settings", title: "Настройки", Icon: FiSettings },
+  { id: "security", title: "Безопасность", Icon: FiShield },
+] as const;
 
 function profileSection(search: string): ProfileSection {
   const tab = new URLSearchParams(search).get("tab");
-  return tab === "orders" || tab === "notifications" || tab === "settings" || tab === "instructor" ? tab : "overview";
+  return tab === "notifications" || sectionItems.some(item => item.id === tab) ? tab as ProfileSection : "overview";
 }
 
 function getErrorMessage(error: unknown) {
@@ -152,11 +156,15 @@ function favoriteLink(item: FavoriteResponse) {
 export function ProfilePage() {
   const { soundEnabled, toggleSound, unreadCount } = useChatRealtime();
   const location = useLocation();
+  const navigate = useNavigate();
   const { isAdmin, logout } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [section, setSection] = useState<ProfileSection>(() => profileSection(location.search));
-  useEffect(() => { setSection(profileSection(location.search)); }, [location.search]);
+  const section = profileSection(location.search);
+  const selectedChat = Number(new URLSearchParams(location.search).get("chat"));
+  function setSection(next: ProfileSection) {
+    navigate(next === "overview" ? "/profile" : `/profile?tab=${next}`);
+  }
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [profileForm, setProfileForm] = useState<ProfileForm | null>(null);
   const [favorites, setFavorites] = useState<FavoriteResponse[]>([]);
@@ -271,6 +279,7 @@ export function ProfilePage() {
     const id = Number(location.hash.match(/^#booking-(\d+)$/)?.[1]) || undefined;
     if (id) { setOrderType("INSTRUCTOR"); setOrderFilter("ALL"); setTargetBooking(id); targetScrolled.current = false; }
     else if (new URLSearchParams(location.search).get("filter") === "COMPLETION") { setOrderType("INSTRUCTOR"); setOrderFilter("COMPLETION"); setTargetBooking(undefined); setRequestedOrderPage(0); }
+    else { setTargetBooking(undefined); targetScrolled.current = false; }
   }, [location.hash, location.search]);
   const setOrderPage = (page: number) => { setTargetBooking(undefined); setRequestedOrderPage(page); };
   useEffect(() => {
@@ -381,7 +390,9 @@ export function ProfilePage() {
   }
 
   async function handleDeleteAvatar() {
+    if (saving || !window.confirm("Удалить фотографию профиля?")) return;
     setSaving(true);
+    setNotice(null);
     setError(null);
 
     try {
@@ -579,22 +590,22 @@ export function ProfilePage() {
         <aside className="profile-sidebar">
           <nav className="profile-nav" aria-label="Навигация личного кабинета">
             {sectionItems.map((item) => {
-              if (item.id === "messages") return <Link key={item.id} to="/chats" className="profile-nav-item"><FiMessageCircle className="profile-nav-icon" aria-hidden="true"/>{item.title}{unreadCount > 0 && <span className="chat-global-badge profile-message-count" aria-label={`Непрочитанных сообщений: ${unreadCount}`}>{unreadCount > 99 ? "99+" : unreadCount}</span>}</Link>;
               const id = item.id;
               return (
               <button
                 type="button"
                 key={item.id}
-                className={section === item.id || item.id === "settings" && ["notifications", "instructor"].includes(section) ? "profile-nav-item is-active" : "profile-nav-item"}
+                className={section === item.id || item.id === "settings" && section === "notifications" ? "profile-nav-item is-active" : "profile-nav-item"}
                 onClick={() => {
                   setSection(id);
                   setError(null);
                   setNotice(null);
                 }}
               >
-                <span className="profile-nav-icon">{item.icon}</span>
-                {item.title}
-                {item.id === "settings" && instructorStatus && ["REJECTED","SUSPENDED"].includes(instructorStatus) ? <span className="profile-nav-count">!</span> : null}
+                <item.Icon className="profile-nav-icon" aria-hidden="true"/>
+                <span className="profile-nav-label">{item.title}</span>
+                {item.id === "messages" && unreadCount > 0 && <span className="chat-global-badge profile-message-count" aria-label={`Непрочитанных сообщений: ${unreadCount}`}>{unreadCount > 99 ? "99+" : unreadCount}</span>}
+                {item.id === "instructor" && instructorStatus && ["REJECTED","SUSPENDED"].includes(instructorStatus) ? <span className="profile-nav-count">!</span> : null}
                 {item.id === "orders" && (orderPage.counts.TOTAL_ALL_TYPES || 0) > 0 && <span className="profile-nav-count">{orderPage.counts.TOTAL_ALL_TYPES}</span>}
                 {item.id === "favorites" && favorites.length > 0 ? <span className="profile-nav-count">{favorites.length}</span> : null}
               </button>
@@ -614,7 +625,7 @@ export function ProfilePage() {
             <div className="profile-section-stack">
               <section className="profile-hero-card">
                 <div className="profile-avatar-wrap">
-                  <img className="profile-avatar" src={avatarSrc} alt="Фото профиля" />
+                  {profile.avatarUrl ? <PhotoPreview className="profile-avatar" src={avatarSrc} alt="Фото профиля"/> : <img className="profile-avatar" src={avatarSrc} alt="Фото профиля"/>}
                   <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={handleAvatarChange} />
                   <div className="profile-avatar-actions">
                     <button type="button" className="btn btn-primary" disabled={saving} aria-expanded={avatarPickerOpen} onClick={() => setAvatarPickerOpen(v => !v)}><FiCamera size={14}/> Изменить фото</button>
@@ -700,6 +711,11 @@ export function ProfilePage() {
             </section>
           ) : null}
 
+          {section === "messages" && <section className="profile-panel profile-messages-panel">
+              <div className="profile-panel-heading"><h2>Сообщения</h2></div>
+              {Number.isSafeInteger(selectedChat) && selectedChat > 0 ? <ChatConversation key={selectedChat} cid={selectedChat} embedded/> : <ChatList embedded/>}
+          </section>}
+
           {section === "orders" ? (
             <section className="profile-panel">
               <div className="profile-panel-heading profile-panel-heading-row">
@@ -707,8 +723,12 @@ export function ProfilePage() {
                 <span className="profile-total-label">В разделе: {orderPage.counts.ALL || 0}</span>
               </div>
 
-              <div className="tz-filter-row" aria-label="Тип услуги">{[["INSTRUCTOR", "Инструкторы"], ["ACCOMMODATION", "Жильё"], ["ACTIVITY", "Активности"], ["OTHER", "Другие услуги"]].map(([value, label]) => <button key={value} type="button" className={`btn ${orderType === value ? "btn-primary" : ""}`} aria-pressed={orderType === value} onClick={() => { setOrderType(value); setOrderFilter("ALL"); setOrderPage(0); }}>{label} ({orderPage.counts[`TYPE_${value}`] || 0})</button>)}</div>
-              <BookingFilters general={orderType !== "INSTRUCTOR"} value={orderFilter} onChange={value => { setOrderFilter(value); setOrderPage(0); }}/>
+              <div className="profile-order-filters">
+                <label>Тип услуги<select className="input" value={orderType} onChange={event => { setOrderType(event.target.value); setOrderFilter("ALL"); setOrderPage(0); }}>
+                  {[["INSTRUCTOR", "Инструкторы"], ["ACCOMMODATION", "Жильё"], ["ACTIVITY", "Активности"], ["OTHER", "Другие услуги"]].map(([value, label]) => <option key={value} value={value}>{label} ({orderPage.counts[`TYPE_${value}`] || 0})</option>)}
+                </select></label>
+                <BookingFilters select general={orderType !== "INSTRUCTOR"} value={orderFilter} onChange={value => { setOrderFilter(value); setOrderPage(0); }}/>
+              </div>
               {history.error && <p className="im-error" role="alert">{history.error}</p>}
               {history.loading ? <p>Загрузка заказов…</p> : !orderPage.items.length ? <div className="profile-empty"><h3>Заказов по этому фильтру нет</h3><Link to="/services" className="btn">Перейти в каталог</Link></div> : <div className="order-list">
                 {orderPage.items.map(item => {
@@ -725,7 +745,7 @@ export function ProfilePage() {
                   <div className="booking-order-actions">
                     {b.status === "PENDING_PAYMENT" && <Link className="btn btn-primary" to={`/instructor-bookings/${b.id}/payment`}>Оплатить бронь</Link>}
                     {b.status === "PENDING_INSTRUCTOR" && <span>Ожидается ответ инструктора</span>}
-                    {b.conversationId && <Link className="btn" to={`/chat/${b.conversationId}`} state={{ returnTo: `/profile?tab=orders#booking-${b.id}` }}>История переписки</Link>}
+                    {b.conversationId && <Link className="btn" to={`/profile?tab=messages&chat=${b.conversationId}`} state={{ returnTo: `/profile?tab=orders#booking-${b.id}` }}>История переписки</Link>}
                     <BookingCompletionActions booking={b} role="customer" onUpdate={() => void history.refresh()}/>
                   </div>
                 </article>; }
@@ -789,12 +809,12 @@ export function ProfilePage() {
             <div className="profile-panel-heading"><div><h2>Настройки</h2><p>Управляйте уведомлениями и возможностями вашего аккаунта.</p></div></div>
             <button type="button" className="tz-settings-row" onClick={() => setSection("notifications")}><FiBell size={22}/><span><b>Уведомления</b><small>Выберите, какие события получать на почту.</small></span><FiChevronRight/></button>
             <label className="tz-settings-row">{soundEnabled ? <FiVolume2 size={22}/> : <FiVolumeX size={22}/>}<span><b>Звуковые уведомления</b><small>{soundEnabled ? "Звук включён" : "Звук отключён"}</small></span><input type="checkbox" role="switch" aria-label="Звуковые уведомления" checked={soundEnabled} onChange={toggleSound}/></label>
-            <button type="button" className="tz-settings-row" onClick={() => setSection("instructor")}><FiBriefcase size={22}/><span><b>Партнёрство с Tripzon</b><small>Подключайте профессиональные кабинеты и предлагайте услуги.</small></span><FiChevronRight/></button>
+
             <Link className="tz-settings-row" to="/support"><FiHelpCircle size={22}/><span><b>Поддержка Tripzon</b><small>Помощь и обратная связь.</small></span><FiChevronRight/></Link>
           </section>}
           {section === "instructor" ? (
             <section className="card profile-card">
-              <button type="button" className="btn tz-settings-back" onClick={() => setSection("settings")}>← Настройки</button><h2>Партнёрство с Tripzon</h2><p>Предоставляйте свои услуги, находите новых клиентов и развивайте своё дело вместе с Tripzon.</p><div className="tz-connect-card"><h3>Инструктор</h3>
+              <h2>Партнёрство с Tripzon</h2><p>Предоставляйте свои услуги, находите новых клиентов и развивайте своё дело вместе с Tripzon.</p><div className="tz-connect-card"><h3>Инструктор</h3>
               <p className="help">{instructorStatusLoading ? "Проверяем статус кабинета инструктора…" : instructorStatusError ? "Не удалось проверить статус. Откройте кабинет инструктора, чтобы продолжить." : instructorStatus === "PENDING_VERIFICATION" ? "Заявка отправлена и ожидает проверки администратора." : instructorStatus === "REJECTED" ? "Заявка отклонена. Откройте её, чтобы увидеть причину, исправить данные и отправить повторно." : profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Профиль подтверждён. Здесь доступны услуги, расписание и работа с бронированиями." : "Заполните профиль и данные для проверки. Кабинет инструктора появится только после подтверждения администратором."}</p>
               <Link className="btn btn-primary" to="/instructor-account">{profile.roles?.some((r) => r.replace(/^ROLE_/, "") === "INSTRUCTOR") ? "Открыть кабинет инструктора" : instructorStatusLoading || instructorStatusError ? "Открыть кабинет инструктора" : instructorStatus ? "Открыть заявку" : "Подать заявку"}</Link></div><div className="tz-connect-card"><h3>Владелец жилья</h3><p>Размещение жилья и управление бронированиями. Подключение кабинета пока недоступно.</p></div><div className="tz-connect-card"><h3>Прокат снаряжения</h3><p>Размещение предложений по прокату и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Экскурсии и активности</h3><p>Публикация программ и управление заявками участников. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Трансфер</h3><p>Предложения перевозок и управление заказами. Подключение планируется.</p></div><div className="tz-connect-card"><h3>Заведения питания</h3><p>Размещение кафе и ресторанов, описание услуг для гостей. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Организатор мероприятий</h3><p>Публикация мероприятий и работа с участниками. Подключение пока недоступно.</p></div><div className="tz-connect-card"><h3>Нужна помощь?</h3><p>Уточните условия подключения в службе поддержки Tripzon.</p><Link className="btn" to="/support">Обратиться в поддержку</Link></div>
             </section>
